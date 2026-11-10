@@ -75,6 +75,7 @@ function mergeOrder(existing: OrderRecord | undefined, next: OrderRecord): Order
     ...next,
     prep: existing.prep || next.prep,
     lines: next.lines.map((l) => ({ ...l, unitPrice: l.unitPrice ?? prices.get(l.id) ?? null, listPrice: l.unitPrice != null ? l.listPrice : listPrices.get(l.id) ?? null })),
+    offerSavings: Math.max(next.offerSavings, existing.offerSavings),
     riderName: next.riderName || existing.riderName,
     riderPhone: next.riderPhone || existing.riderPhone,
   };
@@ -167,6 +168,11 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
         fee: Number(order.delivery_fee),
         tax: Number(order.cgst_amount) + Number(order.sgst_amount),
         total: Number(order.grand_total),
+        couponDiscount: Math.max(0, Math.round((Number(order.item_total) + Number(order.delivery_fee) + Number(order.cgst_amount) + Number(order.sgst_amount) - Number(order.grand_total)) * 100) / 100),
+        offerSavings: Object.entries(cart.items).reduce((n, [id, qty]) => {
+          const item = getItem(id);
+          return n + (item.offerPrice != null ? (item.price - item.offerPrice) * qty : 0);
+        }, 0),
         payLabel: meta.payLabel,
         statusStep: 0,
         placedTime: createdClock ?? formatClock(Date.now()) ?? '',

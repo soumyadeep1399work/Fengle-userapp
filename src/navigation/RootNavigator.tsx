@@ -1,6 +1,6 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { CategoryId } from '../types';
+import { CategoryId, SupportCategory } from '../types';
 import { colors } from '../theme';
 import { useAuth } from '../context/AuthContext';
 
@@ -26,6 +26,12 @@ import FavoritesScreen from '../screens/FavoritesScreen';
 import NotificationSettingsScreen from '../screens/NotificationSettingsScreen';
 import CouponsScreen from '../screens/CouponsScreen';
 import AllCategoriesScreen from '../screens/AllCategoriesScreen';
+import SupportScreen from '../screens/SupportScreen';
+import FengleScreen from '../screens/FengleScreen';
+import TermsViewScreen from '../screens/TermsViewScreen';
+import ChangePhoneScreen from '../screens/ChangePhoneScreen';
+import SupportNewScreen from '../screens/SupportNewScreen';
+import SupportTicketScreen from '../screens/SupportTicketScreen';
 
 export type RootStackParamList = {
   Onboarding: undefined;
@@ -46,10 +52,16 @@ export type RootStackParamList = {
   AddAddress: { editId?: string; firstTime?: boolean; picked?: { lat: number; lng: number; address: string } } | undefined;
   MapPicker: { lat: number; lng: number } | undefined;
   EditProfile: undefined;
+  ChangePhone: undefined;
   Favorites: undefined;
   NotificationSettings: undefined;
   Coupons: undefined;
   AllCategories: undefined;
+  Support: undefined;
+  Fengle: undefined;
+  TermsView: undefined;
+  SupportNew: { orderId?: string; category?: SupportCategory } | undefined;
+  SupportTicket: { ticketId: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -78,11 +90,17 @@ export default function RootNavigator() {
       <Stack.Screen name="Addresses" component={AddressesScreen} />
       <Stack.Screen name="AddAddress" component={AddAddressScreen} />
       <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+      <Stack.Screen name="ChangePhone" component={ChangePhoneScreen} />
       <Stack.Screen name="MapPicker" component={MapPickerScreen} />
       <Stack.Screen name="Favorites" component={FavoritesScreen} />
       <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
       <Stack.Screen name="Coupons" component={CouponsScreen} />
       <Stack.Screen name="AllCategories" component={AllCategoriesScreen} />
+      <Stack.Screen name="Support" component={SupportScreen} />
+      <Stack.Screen name="Fengle" component={FengleScreen} />
+      <Stack.Screen name="TermsView" component={TermsViewScreen} />
+      <Stack.Screen name="SupportNew" component={SupportNewScreen} />
+      <Stack.Screen name="SupportTicket" component={SupportTicketScreen} />
     </Stack.Navigator>
   );
 }

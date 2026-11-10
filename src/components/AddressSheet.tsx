@@ -13,12 +13,28 @@ interface Props {
   onConfirm: () => void;
   onClose: () => void;
   onAddNew?: () => void;
+  /** The auto-following "Current location" choice, shown first. */
+  currentLocation?: { subtitle: string; selected: boolean; onSelect: () => void };
 }
 
-export default function AddressSheet({ visible, addresses, selectedId, onSelect, onConfirm, onClose, onAddNew }: Props) {
+export default function AddressSheet({ visible, addresses, selectedId, onSelect, onConfirm, onClose, onAddNew, currentLocation }: Props) {
   return (
     <BottomSheet visible={visible} onClose={onClose} gap={6}>
       <Text style={styles.title}>Deliver to</Text>
+      {currentLocation && (
+        <Pressable
+          onPress={currentLocation.onSelect}
+          style={[styles.card, currentLocation.selected ? styles.cardSelected : styles.cardIdle]}
+        >
+          <View style={[styles.radio, currentLocation.selected && styles.radioSelected]}>
+            {currentLocation.selected && <View style={styles.radioDot} />}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>Current location</Text>
+            <Text style={styles.detail}>{currentLocation.subtitle}</Text>
+          </View>
+        </Pressable>
+      )}
       {addresses.map((a) => {
         const selected = a.id === selectedId;
         return (

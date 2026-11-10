@@ -278,7 +278,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   if (itemCount > 0) {
     if (!location) blockReason = 'Add a delivery address to see your bill.';
     else if (quoteStatus === 'error') blockReason = quoteError;
-    else if (quoteStatus === 'ready' && quote && !quote.clubbable) blockReason = quote.reason;
+    // Also covers a closed or switched-off kitchen: the server says "valid: false" with a customer-ready reason
+    // (and no reopening time when the kitchen simply isn't taking orders), so show it instead of a silent disabled button.
+    else if (quoteStatus === 'ready' && quote && (!quote.clubbable || (!quote.valid && quote.minOrderOk && quote.reason))) blockReason = quote.reason;
   }
 
   const alongsidePartners = useMemo(() => {

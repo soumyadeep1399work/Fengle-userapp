@@ -42,9 +42,14 @@ Notifications.addPushTokenListener(({ data }) => {
 // Tapping a coupon push (data: { type: 'coupon' }) opens the Coupons screen
 // directly instead of just Home, wherever the app happened to be.
 Notifications.addNotificationResponseReceivedListener((response) => {
-  const data = response.notification.request.content.data as { type?: string } | undefined;
+  const data = response.notification.request.content.data as { type?: string; ticket_id?: number | string } | undefined;
   if (data?.type === 'coupon' && navigationRef.isReady()) {
     navigationRef.navigate('Coupons');
+  }
+  // A "your complaint is resolved" push opens that complaint (or the list if the id is missing).
+  if (data?.type === 'support' && navigationRef.isReady()) {
+    if (data.ticket_id != null) navigationRef.navigate('SupportTicket', { ticketId: String(data.ticket_id) });
+    else navigationRef.navigate('Support');
   }
 });
 

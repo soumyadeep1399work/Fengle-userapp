@@ -5,6 +5,31 @@ export interface Coords {
   lng: number;
 }
 
+/** Straight-line distance between two points, in metres (haversine). */
+export function distanceMeters(a: Coords, b: Coords): number {
+  const R = 6371000;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * Whether foreground location is allowed. With `allowPrompt` it asks once if the phone still
+ * lets us; without it, it never shows a dialog. Never asks for background location.
+ */
+export async function ensureLocationPermission(allowPrompt: boolean): Promise<boolean> {
+  try {
+    const perm = await Location.getForegroundPermissionsAsync();
+    if (perm.granted) return true;
+    if (allowPrompt && perm.canAskAgain) return (await Location.requestForegroundPermissionsAsync()).granted;
+  } catch {
+    // treated as not allowed
+  }
+  return false;
+}
+
 /** Current GPS position. With `silent`, never prompts for permission. Throws a user-readable Error. */
 export async function getCurrentCoords(opts?: { silent?: boolean }): Promise<Coords> {
   let perm = await Location.getForegroundPermissionsAsync();

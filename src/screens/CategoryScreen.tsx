@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { colors, fonts } from '../theme';
@@ -18,6 +19,8 @@ import PrimaryButton from '../components/PrimaryButton';
 import { usePullRefresh } from '../utils/usePullRefresh';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Category'>;
+
+const MENU_POLL_MS = 8000;
 
 export default function CategoryScreen({ navigation, route }: Props) {
   const { categoryId } = route.params;
@@ -36,15 +39,19 @@ export default function CategoryScreen({ navigation, route }: Props) {
 
   // fetchCategory changes when the delivery address changes (or finishes
   // loading), so switching address reloads what's available.
-  const load = useCallback(async () => {
-    setStatus('loading');
-    setError('');
+  // `silent` is the background re-read: no spinner, and a failure just keeps what is on screen.
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setStatus('loading');
+      setError('');
+    }
     try {
       const detail = await fetchCategory(categoryId);
       setCategory(detail.category);
       setSections(detail.sections);
       setStatus('ready');
     } catch (e) {
+      if (silent) return;
       // Still fetching the saved address: stay in "loading"; this runs again once it arrives.
       if (e instanceof LocationError) {
         if (e.kind === 'loading') return;
@@ -61,7 +68,30 @@ export default function CategoryScreen({ navigation, route }: Props) {
     load();
   }, [load]);
 
-  const refresh = usePullRefresh(load);
+  // A kitchen can switch off a dish or go offline at any moment, so while this menu is on screen it is re-read every few
+  // seconds (and right away when the app comes back to the front), and the faded rows follow within seconds.
+  const focused = useIsFocused();
+  const firstFocus = useRef(true);
+  useEffect(() => {
+    if (!focused) return;
+    if (firstFocus.current) firstFocus.current = false;
+    else load(true);
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') load(true);
+    }, MENU_POLL_MS);
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && load(true));
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [focused, load]);
+
+  const refresh = usePullRefresh(() => load());
+
+  // Every dish listed is faded: nothing here can be ordered at the moment.
+  const allDown = sections.length > 0 && sections.every((sec) => sec.items.every((i) => !i.available));
+  // ...and none of them is served in this area at all (as opposed to a kitchen being offline or closed).
+  const noneInArea = allDown && sections.every((sec) => sec.items.every((i) => i.unavailableReason === 'out_of_area'));
 
   const visibleSections = useMemo(
     () =>
@@ -132,12 +162,20 @@ export default function CategoryScreen({ navigation, route }: Props) {
 
       {status === 'ready' && (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.list, { paddingBottom: 110 + insets.bottom }]} refreshControl={refresh}>
-          {visibleSections.length === 0 && (
-            <Text style={styles.message}>
-              {sections.length === 0
-                ? `No kitchen near you serves ${category?.name ?? 'this category'} right now.`
-                : 'No vegetarian dishes here right now.'}
-            </Text>
+          {allDown && (
+            <View style={styles.notice}>
+              <Text style={styles.noticeTitle}>{noneInArea ? 'Currently unavailable in your area' : 'Currently unavailable'}</Text>
+              <Text style={styles.noticeBody}>{noneInArea ? 'We don’t deliver these dishes to you yet.' : 'Please check after some time.'}</Text>
+            </View>
+          )}
+          {sections.length === 0 && (
+            <View style={styles.notice}>
+              <Text style={styles.noticeTitle}>Coming soon</Text>
+              <Text style={styles.noticeBody}>We’re adding dishes to this category. Please check back soon.</Text>
+            </View>
+          )}
+          {sections.length > 0 && visibleSections.length === 0 && (
+            <Text style={styles.message}>No vegetarian dishes here right now.</Text>
           )}
           {visibleSections.map((sec) => (
             <View key={sec.name} style={{ marginTop: 14 }}>
@@ -156,6 +194,7 @@ export default function CategoryScreen({ navigation, route }: Props) {
           ))}
         </ScrollView>
       )}
+
 
       <FloatingCartBar itemCount={itemCount} subtotal={subtotal} bottom={insets.bottom + 20} />
     </SafeAreaView>
@@ -182,6 +221,9 @@ const styles = StyleSheet.create({
   sectionChipLabel: { fontSize: 11.5, fontFamily: fonts.bodyBold, color: colors.primaryMid },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 30 },
   message: { marginTop: 24, fontSize: 13.5, lineHeight: 20, color: colors.bodyMuted, textAlign: 'center' },
+  notice: { marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: colors.greyChipBg, alignItems: 'center' },
+  noticeTitle: { fontSize: 14, fontFamily: fonts.bodyExtraBold, color: colors.ink },
+  noticeBody: { marginTop: 2, fontSize: 12.5, fontFamily: fonts.bodyMedium, color: colors.bodyMuted },
   retryBtn: { marginTop: 14, alignSelf: 'stretch' },
   list: { paddingHorizontal: 16, paddingBottom: 110 },
   sectionTitle: { fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight, marginBottom: 4 },

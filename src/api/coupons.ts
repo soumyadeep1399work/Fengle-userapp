@@ -11,6 +11,7 @@ interface ApiCoupon {
   max_discount_amount?: number | string | null;
   min_order_value?: number | string | null;
   valid_until?: string | null;
+  terms?: string | null;
   already_used?: boolean;
 }
 
@@ -25,6 +26,7 @@ function mapCoupon(c: ApiCoupon): Coupon {
     maxDiscountAmount: c.max_discount_amount == null ? null : Number(c.max_discount_amount),
     minOrderValue: Number(c.min_order_value ?? 0),
     validUntil: c.valid_until ?? null,
+    terms: c.terms && c.terms.trim() ? c.terms : null,
     alreadyUsed: Boolean(c.already_used),
   };
 }

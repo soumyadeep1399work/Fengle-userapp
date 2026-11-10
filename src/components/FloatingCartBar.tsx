@@ -21,7 +21,7 @@ export default function FloatingCartBar({ itemCount, subtotal, bottom }: Props) 
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   if (itemCount === 0) return null;
   return (
-    <Pressable onPress={() => navigation.navigate('Cart')} style={[styles.bar, { bottom }]}>
+    <Pressable onPress={() => navigation.navigate('Cart', undefined, { pop: true })} style={[styles.bar, { bottom }]}>
       <Text style={styles.label} numberOfLines={1}>
         {itemCount} item{itemCount === 1 ? '' : 's'} · ₹{subtotal}
       </Text>

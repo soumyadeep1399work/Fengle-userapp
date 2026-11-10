@@ -68,12 +68,16 @@ export default function AllCategoriesScreen({ navigation }: Props) {
             !item ? (
               <View style={{ flex: 1 }} />
             ) : (
-            <Pressable onPress={() => navigation.navigate('Category', { categoryId: item.id })} style={styles.card}>
+            <Pressable onPress={() => navigation.navigate('Category', { categoryId: item.id })} style={[styles.card, !item.available && styles.cardUnavailable]}>
               <CategoryImage uri={item.img} name={item.name} tintIndex={index} imageWidth={500} letterSize={34} style={styles.image} />
               <View style={styles.cardBody}>
                 <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
                 {!!item.blurb && <Text style={styles.blurb} numberOfLines={2}>{item.blurb}</Text>}
-                {!!item.prep && <Text style={styles.prep}>{item.prep}</Text>}
+                {item.available ? (
+                  !!item.prep && <Text style={styles.prep}>{item.prep}</Text>
+                ) : (
+                  <Text style={styles.unavailableLabel}>Currently unavailable</Text>
+                )}
               </View>
             </Pressable>
             )
@@ -97,6 +101,8 @@ const styles = StyleSheet.create({
   card: { flex: 1, borderRadius: radii.md, borderWidth: 1, borderColor: colors.borderAlt, overflow: 'hidden', backgroundColor: colors.white },
   image: { height: 104, width: '100%' },
   cardBody: { padding: 12, gap: 2 },
+  cardUnavailable: { opacity: 0.5 },
+  unavailableLabel: { marginTop: 4, fontSize: 11, fontFamily: fonts.bodyBold, color: colors.mutedLight },
   name: { fontSize: 14.5, fontFamily: fonts.bodyExtraBold, color: colors.ink },
   blurb: { fontSize: 11.5, lineHeight: 16, color: colors.mutedLight },
   prep: { marginTop: 4, fontSize: 11, fontFamily: fonts.bodyBold, color: colors.primaryMid },

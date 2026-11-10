@@ -10,6 +10,8 @@ export interface Category {
   /** Minimum order value for this category. */
   min: number;
   img: string | null;
+  /** False when no kitchen near the customer can take an order for this category right now (none in range, all switched off or closed). */
+  available: boolean;
   /** Other categories that share a kitchen somewhere — a hint; /cart/quote decides for real. */
   clubPartnerIds: CategoryId[];
 }
@@ -39,6 +41,10 @@ export interface Item {
   /** null until at least one delivered order containing it has been rated. */
   avgRating: number | null;
   ratingCount: number;
+  /** False when no kitchen can take this dish right now (kitchen offline, outside its hours, or the dish switched off). */
+  available: boolean;
+  /** Why it can't be ordered: 'kitchen_offline' | 'kitchen_closed' | 'item_disabled'; null when available. */
+  unavailableReason: string | null;
 }
 
 // Mirrors the flatboard's own cart shape exactly: one active category, an
@@ -109,6 +115,10 @@ export interface OrderRecord {
   restaurantRating: number | null;
   /** Free-text collected only when restaurantRating is 1-2. */
   restaurantRatingComment: string | null;
+  /** Rupees taken off by a coupon on this order. */
+  couponDiscount: number;
+  /** Rupees saved on this order by dishes that were on offer. */
+  offerSavings: number;
   /** True once the user has explicitly dismissed the post-delivery rating
    * prompt without rating — unblocks placing another order, but the rating
    * can still be given later from Order History / Order Status. */
@@ -146,12 +156,6 @@ export interface Profile {
   agreementRequired: boolean;
 }
 
-export interface ProfileRow {
-  label: string;
-  sub: string;
-  target: 'Addresses' | 'Wallet' | 'Favorites' | 'NotificationSettings' | 'Coupons' | null;
-}
-
 export interface Coupon {
   id: string;
   code: string;
@@ -164,6 +168,8 @@ export interface Coupon {
   minOrderValue: number;
   /** ISO string; null means no expiry set. */
   validUntil: string | null;
+  /** Optional terms written in the admin panel, one per line; null until the backend sends them. */
+  terms: string | null;
   /** True once this customer has used up their allowance on this coupon. */
   alreadyUsed: boolean;
 }
@@ -177,3 +183,20 @@ export interface WalletEntry {
 }
 
 export type HistoryBadgeTone = 'active' | 'done' | 'refunded' | 'cancelled';
+
+export type SupportCategory = 'order_issue' | 'missing_item' | 'payment_failed' | 'refund' | 'delivery_delay' | 'general';
+export type SupportStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface SupportTicket {
+  id: string;
+  /** The complaint number shown to the customer, e.g. "FSP-000123". */
+  reference: string;
+  category: SupportCategory;
+  orderId: string | null;
+  message: string;
+  status: SupportStatus;
+  /** The reply written by the Fengle team when resolving; null until then. */
+  resolutionNote: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}

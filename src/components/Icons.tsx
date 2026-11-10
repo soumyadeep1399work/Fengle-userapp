@@ -127,6 +127,23 @@ export function NavCreditsIcon({ size = 19, color = '#9B8D93', strokeWidth = 2 }
   );
 }
 
+export function NavOffersIcon({ size = 19, color = '#9B8D93', strokeWidth = 2 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth}>
+      <Path d="M3.5 12.2V5a1.5 1.5 0 011.5-1.5h7.2a1.5 1.5 0 011.06.44l7.3 7.3a1.5 1.5 0 010 2.12l-6.9 6.9a1.5 1.5 0 01-2.12 0l-7.3-7.3a1.5 1.5 0 01-.44-1.06z" />
+      <Circle cx={8.3} cy={8.3} r={1.3} />
+    </Svg>
+  );
+}
+
+export function NavFengleIcon({ size = 19, color = '#9B8D93', strokeWidth = 2 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinejoin="round">
+      <Path d="M12 3l2.2 6.3L20.5 12l-6.3 2.7L12 21l-2.2-6.3L3.5 12l6.3-2.7z" />
+    </Svg>
+  );
+}
+
 export function NavAccountIcon({ size = 19, color = '#9B8D93', strokeWidth = 2 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth}>

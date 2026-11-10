@@ -48,3 +48,29 @@ export async function fetchWalletLedger(limit = 50, offset = 0): Promise<WalletE
   const { ledger } = await apiFetch<{ ledger: ApiLedgerRow[] }>('/wallet/ledger', { query: { limit, offset } });
   return ledger.map(mapEntry);
 }
+
+export interface WalletSummary {
+  balance: number;
+  /** Total credits ever added (refunds, goodwill). */
+  received: number;
+  /** Total credits ever spent on orders. */
+  used: number;
+  entries: WalletEntry[];
+}
+
+const PAGE = 100;
+const MAX_PAGES = 10;
+
+/** Balance plus lifetime received/used, worked out from the full ledger (the API has no totals). */
+export async function fetchWalletSummary(): Promise<WalletSummary> {
+  const balance = await fetchWalletBalance();
+  const entries: WalletEntry[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = await fetchWalletLedger(PAGE, page * PAGE);
+    entries.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  const received = entries.filter((e) => e.sign === '+').reduce((n, e) => n + e.amount, 0);
+  const used = entries.filter((e) => e.sign !== '+').reduce((n, e) => n + e.amount, 0);
+  return { balance, received, used, entries };
+}

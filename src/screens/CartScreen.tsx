@@ -30,7 +30,8 @@ export default function CartScreen({ navigation }: Props) {
     await refreshOrders();
   });
 
-  const goBack = () => navigation.navigate(cart.cat ? 'Category' : 'Home', cart.cat ? { categoryId: cart.cat } : (undefined as any));
+  // Back goes to whatever opened the cart (the menu, Home, or Orders); navigate() would push yet another copy of it.
+  const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'));
 
   // A delivered order whose kitchen hasn't been rated (or skipped) blocks the
   // next order, so re-read the real order state first — one may have been
@@ -62,7 +63,7 @@ export default function CartScreen({ navigation }: Props) {
           <View style={styles.emptyCircle}><EmptyCartIcon /></View>
           <Text style={styles.emptyTitle}>Nothing in here yet</Text>
           <Text style={styles.emptySub}>Pick a category and start filling up.</Text>
-          <PrimaryButton label="Browse categories" onPress={() => navigation.navigate('Home')} height={46} style={{ marginTop: 10, alignSelf: 'stretch' }} />
+          <PrimaryButton label="Browse categories" onPress={() => navigation.navigate('Home', undefined, { pop: true })} height={46} style={{ marginTop: 10, alignSelf: 'stretch' }} />
         </View>
       ) : (
         <>

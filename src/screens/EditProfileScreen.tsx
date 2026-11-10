@@ -41,7 +41,7 @@ export default function EditProfileScreen({ navigation }: Props) {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <Pressable onPress={() => navigation.goBack()} hitSlop={8}><BackChevronIcon size={19} /></Pressable>
-        <Text style={styles.headerTitle}>Your profile</Text>
+        <Text style={styles.headerTitle}>Profile</Text>
       </View>
 
       <KeyboardAvoidingView
@@ -72,11 +72,14 @@ export default function EditProfileScreen({ navigation }: Props) {
           />
           {!emailOk && <Text style={styles.error}>Enter a valid email address.</Text>}
 
-          <Text style={styles.fieldLabel}>Phone</Text>
-          <View style={[styles.input, styles.readOnly]}>
+          <Text style={styles.fieldLabel}>Mobile number</Text>
+          <View style={[styles.input, styles.readOnly, styles.phoneRow]}>
             <Text style={styles.readOnlyText}>+91 {profile?.phone}</Text>
+            <Pressable onPress={() => navigation.navigate('ChangePhone')} hitSlop={8}>
+              <Text style={styles.changeLink}>Change</Text>
+            </Pressable>
           </View>
-          <Text style={styles.note}>Your phone number is your login, so it can’t be changed here.</Text>
+          <Text style={styles.note}>This is the number you log in with. We’ll send a code to the new number to confirm it.</Text>
 
           {!!error && <Text style={styles.error}>{error}</Text>}
         </ScrollView>
@@ -100,6 +103,8 @@ const styles = StyleSheet.create({
     height: 50, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.border,
     paddingHorizontal: spacing.lg, fontSize: 14.5, fontFamily: fonts.bodyMedium, color: colors.ink, justifyContent: 'center',
   },
+  phoneRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  changeLink: { fontSize: 13, fontFamily: fonts.bodyExtraBold, color: colors.primaryMid },
   readOnly: { backgroundColor: colors.surfaceAlt, borderColor: colors.borderAlt },
   readOnlyText: { fontSize: 14.5, fontFamily: fonts.bodyMedium, color: colors.mutedLight },
   note: { marginTop: 8, fontSize: 11.5, lineHeight: 17, color: colors.mutedLight },

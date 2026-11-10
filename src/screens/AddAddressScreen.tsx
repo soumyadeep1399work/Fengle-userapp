@@ -123,11 +123,21 @@ export default function AddAddressScreen({ navigation, route }: Props) {
             </Text>
           )}
 
-          <Text style={styles.fieldLabel}>Label</Text>
+          <Text style={styles.fieldLabel}>Save as</Text>
+          <View style={styles.chipRow}>
+            {['Home', 'Office', 'Other'].map((l) => {
+              const on = l === 'Other' ? !!label && label !== 'Home' && label !== 'Office' : label === l;
+              return (
+                <Pressable key={l} onPress={() => setLabel(l === 'Other' ? (on ? label : '') : l)} style={[styles.labelChip, on && styles.labelChipOn]}>
+                  <Text style={[styles.labelChipText, on && styles.labelChipTextOn]}>{l}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
           <TextInput
             value={label}
             onChangeText={setLabel}
-            placeholder="Home, Work, ..."
+            placeholder="Or type your own name, e.g. Parents’ place"
             placeholderTextColor={colors.faint}
             maxLength={50}
             style={styles.input}
@@ -186,6 +196,11 @@ const styles = StyleSheet.create({
   },
   locateLabel: { fontSize: 13.5, fontFamily: fonts.bodyExtraBold, color: colors.primaryMid },
   pinned: { marginTop: 8, fontSize: 11.5, fontFamily: fonts.bodyBold, color: colors.veg, textAlign: 'center' },
+  chipRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  labelChip: { height: 36, paddingHorizontal: 18, borderRadius: 99, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  labelChipOn: { borderColor: colors.primary, backgroundColor: colors.primaryTint },
+  labelChipText: { fontSize: 13, fontFamily: fonts.bodyBold, color: colors.bodyMuted },
+  labelChipTextOn: { color: colors.primaryMid },
   fieldLabel: { fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight, marginTop: spacing.lg, marginBottom: 8 },
   fieldLabelRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   fieldLabelInRow: { marginTop: spacing.lg },

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useIsFocused } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { colors, fonts, radii, spacing } from '../theme';
@@ -27,6 +28,13 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
 // How many categories the Home row shows before the "View all" circle.
 const HOME_CATEGORY_COUNT = 10;
 
+// The address line in the header is cut to a fixed length so it never runs under the profile circle.
+const ADDRESS_MAX_CHARS = 24;
+function shortAddress(text: string): string {
+  const t = text.trim();
+  return t.length > ADDRESS_MAX_CHARS ? `${t.slice(0, ADDRESS_MAX_CHARS).trimEnd()}…` : t;
+}
+
 function greeting(): string {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -35,7 +43,7 @@ function greeting(): string {
 export default function HomeScreen({ navigation }: Props) {
   const { itemCount, subtotal, requestAdd } = useCart();
   const { vegOnly, toggleVeg } = usePreferences();
-  const { selectedAddress, addresses, loaded, loadFailed, refreshAddresses } = useAddresses();
+  const { deliveryTarget, addresses, loaded, loadFailed, refreshAddresses } = useAddresses();
   const { profile, refreshProfile } = useProfile();
   const { isFavorite, toggleFavorite, refreshFavorites } = useFavorites();
   const insets = useSafeAreaInsets();
@@ -59,19 +67,35 @@ export default function HomeScreen({ navigation }: Props) {
     else navigation.navigate('Addresses');
   }
 
-  const deliverLabel = selectedAddress ? `Deliver to · ${selectedAddress.label}` : 'Deliver to';
-  const deliverValue = selectedAddress
-    ? selectedAddress.area
+  const deliverLabel = deliveryTarget ? `Deliver to · ${deliveryTarget.label}` : 'Deliver to';
+  const deliverValue = deliveryTarget
+    ? shortAddress(deliveryTarget.area)
     : loadFailed
       ? 'Couldn’t load · tap to retry'
       : noAddress
         ? 'Add delivery address'
         : 'Loading…';
-  const { categories, categoriesStatus, reloadCategories, popularPicks } = useCatalog();
+  const { categories, categoriesStatus, reloadCategories, refreshCategoriesQuietly, popularPicks } = useCatalog();
+
+  // Which categories can be ordered right now changes as kitchens go on and offline, so keep it fresh while Home is open.
+  const homeFocused = useIsFocused();
+  useEffect(() => {
+    if (!homeFocused) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') refreshCategoriesQuietly();
+    }, 20000);
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && refreshCategoriesQuietly());
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [homeFocused, refreshCategoriesQuietly]);
   const refresh = usePullRefresh(() => Promise.all([reloadCategories(), refreshAddresses(), refreshProfile(), refreshFavorites()]));
   const popular = popularPicks.filter((p) => !vegOnly || p.item.veg);
-  const firstCategoryId = categories[0]?.id;
-  const clubCombos = useClubCombos(categories);
+  // The banner, the clubbing card and Popular picks only point at categories that can be ordered right now.
+  const orderable = categories.filter((c) => c.available);
+  const firstCategoryId = orderable[0]?.id ?? categories[0]?.id;
+  const clubCombos = useClubCombos(orderable);
   const [clubSheetOpen, setClubSheetOpen] = useState(false);
 
   return (
@@ -82,10 +106,10 @@ export default function HomeScreen({ navigation }: Props) {
             <View style={styles.pinCircle}>
               <PinIcon />
             </View>
-            <View style={{ minWidth: 0 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.deliverLabel} numberOfLines={1}>{deliverLabel}</Text>
               <View style={styles.deliverValueRow}>
-                <Text style={styles.deliverValue} numberOfLines={1}>{deliverValue}</Text>
+                <Text style={styles.deliverValue} numberOfLines={1} ellipsizeMode="tail">{deliverValue}</Text>
                 <Text style={styles.chevronDown}>⌄</Text>
               </View>
             </View>
@@ -125,7 +149,7 @@ export default function HomeScreen({ navigation }: Props) {
         )}
 
         <HomeBanner
-          categories={categories}
+          categories={orderable}
           onOpenCategory={(id) => navigation.navigate('Category', { categoryId: id })}
           onOpenCoupons={() => navigation.navigate('Coupons')}
         />
@@ -149,7 +173,7 @@ export default function HomeScreen({ navigation }: Props) {
         {categories.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll}>
             {categories.slice(0, HOME_CATEGORY_COUNT).map((c, i) => (
-              <Pressable key={c.id} onPress={() => navigation.navigate('Category', { categoryId: c.id })} style={styles.chipItem}>
+              <Pressable key={c.id} onPress={() => navigation.navigate('Category', { categoryId: c.id })} style={[styles.chipItem, !c.available && styles.chipUnavailable]}>
                 <CategoryImage uri={c.img} name={c.name} tintIndex={i} imageWidth={200} letterSize={17} style={styles.chipCircle} />
                 <Text style={styles.chipLabel} numberOfLines={2}>{c.name}</Text>
               </Pressable>
@@ -172,25 +196,27 @@ export default function HomeScreen({ navigation }: Props) {
               </Pressable>
             </View>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.picksScroll}>
+            <View style={styles.picksList}>
               {popular.map((p) => {
                 const item = p.item;
                 return (
-                  <View key={item.id} style={styles.pickCard}>
+                  <View key={item.id} style={styles.pickRow}>
                     <View style={styles.pickImageWrap}>
                       {item.imageUrl ? (
-                        <Image source={imageSource(item.imageUrl, 500)} style={StyleSheet.absoluteFill as any} />
+                        <Image source={imageSource(item.imageUrl, 300)} style={StyleSheet.absoluteFill as any} />
                       ) : (
                         <LinearGradient colors={['#EEE4FA', '#D2BEEF']} style={StyleSheet.absoluteFill} />
                       )}
-                      <View style={styles.pickBadge}>
-                        <Text style={styles.pickBadgeLabel}>{p.categoryName}</Text>
-                      </View>
-                      <Pressable onPress={() => toggleFavorite(item)} hitSlop={8} style={styles.pickHeart}>
-                        <HeartIcon filled={isFavorite(item.id)} color={isFavorite(item.id) ? colors.conflictRed : colors.primaryMid} />
-                      </Pressable>
                     </View>
                     <View style={styles.pickInfo}>
+                      <View style={styles.pickTopRow}>
+                        <View style={styles.pickBadge}>
+                          <Text style={styles.pickBadgeLabel} numberOfLines={1}>{p.categoryName}</Text>
+                        </View>
+                        <Pressable onPress={() => toggleFavorite(item)} hitSlop={8}>
+                          <HeartIcon filled={isFavorite(item.id)} color={isFavorite(item.id) ? colors.conflictRed : colors.primaryMid} />
+                        </Pressable>
+                      </View>
                       <Text style={styles.pickName} numberOfLines={1}>{item.name}</Text>
                       <Text style={styles.pickDesc} numberOfLines={1}>{item.portion ? `${item.portion} · ${item.desc}` : item.desc}</Text>
                       {item.avgRating != null && (
@@ -202,14 +228,14 @@ export default function HomeScreen({ navigation }: Props) {
                       <View style={styles.pickBottomRow}>
                         <PriceTag price={item.price} offerPrice={item.offerPrice} style={styles.pickPrice} />
                         <Pressable onPress={() => requestAdd(item)} style={styles.pickAddBtn}>
-                          <Text style={styles.pickAddLabel}>+</Text>
+                          <Text style={styles.pickAddLabel}>ADD</Text>
                         </Pressable>
                       </View>
                     </View>
                   </View>
                 );
               })}
-            </ScrollView>
+            </View>
           </>
         )}
 
@@ -236,14 +262,14 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.surface },
   header: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12 },
   headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  deliverTo: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1, minWidth: 0 },
+  deliverTo: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1, minWidth: 0, marginRight: 14 },
   pinCircle: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
   deliverLabel: { fontSize: 10, fontFamily: fonts.bodyBold, letterSpacing: 0.9, textTransform: 'uppercase', color: colors.addressMuted },
   deliverValueRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 1 },
   deliverValue: { fontSize: 14.5, fontFamily: fonts.bodyExtraBold, color: colors.ink, flexShrink: 1 },
   chevronDown: { fontSize: 10, color: colors.mutedLight },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  avatarLabel: { fontSize: 12.5, fontFamily: fonts.bodyExtraBold, color: colors.surfaceCream2 },
+  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primaryMid, alignItems: 'center', justifyContent: 'center' },
+  avatarLabel: { fontSize: 12.5, fontFamily: fonts.bodyExtraBold, color: '#FFFFFF' },
   searchRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   searchBar: { flex: 1, height: 46, borderRadius: 14, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderAlt, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 },
   searchPlaceholder: { fontSize: 12.5, color: colors.faint, flexShrink: 1 },
@@ -265,25 +291,26 @@ const styles = StyleSheet.create({
   catalogMessageBody: { marginTop: 3, fontSize: 12.5, color: colors.bodyMuted, textAlign: 'center' },
   chipsScroll: { marginTop: 18 },
   chipItem: { alignItems: 'center', gap: 6, width: 60, marginRight: 14 },
+  chipUnavailable: { opacity: 0.45 },
   chipCircle: { width: 56, height: 56, borderRadius: 28 },
   chipLabel: { fontSize: 10.5, lineHeight: 13, fontFamily: fonts.bodyBold, color: colors.ink, textAlign: 'center', maxWidth: 62 },
   viewAllCircle: { backgroundColor: colors.primaryTint, borderWidth: 1.5, borderColor: '#C9AEEC', alignItems: 'center', justifyContent: 'center' },
   sectionHeadRow: { marginTop: 22, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   sectionHead: { fontFamily: fonts.heading, fontSize: 18, color: colors.ink, letterSpacing: -0.4 },
   viewAll: { fontSize: 12.5, fontFamily: fonts.bodyBold, color: colors.primaryMid },
-  picksScroll: { marginTop: 12 },
-  pickCard: { width: 154, borderRadius: 16, borderWidth: 1, borderColor: colors.borderAlt, overflow: 'hidden', marginRight: 14 },
-  pickImageWrap: { height: 100, backgroundColor: colors.borderAlt },
-  pickBadge: { position: 'absolute', top: 8, left: 8, height: 20, paddingHorizontal: 8, borderRadius: 99, backgroundColor: colors.primaryMid, alignItems: 'center', justifyContent: 'center' },
+  picksList: { marginTop: 12, gap: 12 },
+  pickRow: { flexDirection: 'row', borderRadius: 16, borderWidth: 1, borderColor: colors.borderAlt, overflow: 'hidden', backgroundColor: colors.white },
+  pickImageWrap: { width: 112, backgroundColor: colors.borderAlt },
+  pickInfo: { flex: 1, minWidth: 0, padding: 10 },
+  pickTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  pickBadge: { height: 20, maxWidth: '80%', paddingHorizontal: 8, borderRadius: 99, backgroundColor: colors.primaryMid, alignItems: 'center', justifyContent: 'center' },
   pickBadgeLabel: { fontSize: 9.5, fontFamily: fonts.bodyExtraBold, color: '#FFF' },
-  pickHeart: { position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.9)', alignItems: 'center', justifyContent: 'center' },
-  pickInfo: { padding: 10 },
-  pickName: { fontSize: 13, fontFamily: fonts.bodyBold, color: colors.ink },
-  pickDesc: { marginTop: 2, fontSize: 10.5, color: colors.mutedLight },
+  pickName: { fontSize: 14, fontFamily: fonts.bodyBold, color: colors.ink },
+  pickDesc: { marginTop: 2, fontSize: 11, color: colors.mutedLight },
   pickRatingRow: { marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 3 },
   pickRatingText: { fontFamily: fonts.bodyBold, fontSize: 10, color: colors.mutedLight },
   pickBottomRow: { marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pickPrice: { fontSize: 14, fontFamily: fonts.bodyExtraBold, color: colors.ink },
-  pickAddBtn: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
-  pickAddLabel: { fontSize: 16, fontFamily: fonts.bodyBold, color: '#FFF' },
+  pickPrice: { fontSize: 14.5, fontFamily: fonts.bodyExtraBold, color: colors.ink },
+  pickAddBtn: { height: 30, paddingHorizontal: 18, borderRadius: 99, backgroundColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
+  pickAddLabel: { fontSize: 12, fontFamily: fonts.bodyExtraBold, letterSpacing: 0.6, color: '#FFF' },
 });

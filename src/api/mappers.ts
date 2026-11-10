@@ -26,7 +26,7 @@ export interface ApiProfile {
 
 // The backend stores one address line; Home shows a compact locality, so take
 // the first two parts after a leading house/flat number.
-function deriveArea(line: string): string {
+export function deriveArea(line: string): string {
   const parts = line.split(',').map((s) => s.trim()).filter(Boolean);
   if (parts.length <= 2) return parts.join(', ') || line;
   const start = /\d/.test(parts[0]) ? 1 : 0;
@@ -54,6 +54,8 @@ export interface ApiCategory {
   prepTimeMaxMinutes: number | null;
   minOrder: number | string;
   clubPartnerIds?: number[];
+  /** True while every kitchen for it is outside its service hours; present on the location-filtered list. */
+  closed?: boolean;
 }
 
 export interface ApiItem {
@@ -75,6 +77,9 @@ export interface ApiItem {
   is_veg: boolean | number;
   avgRating: number | null;
   ratingCount: number;
+  /** Sent by newer backends on category menus; absent = orderable. */
+  available?: boolean | number | null;
+  unavailable_reason?: string | null;
 }
 
 // "35–45 min", "30 min", or '' when the backend has no prep time for the category.
@@ -84,7 +89,7 @@ function formatPrep(min: number | null, max: number | null): string {
   return one ? `${one} min` : '';
 }
 
-export function mapCategory(c: ApiCategory): Category {
+export function mapCategory(c: ApiCategory, available = true): Category {
   return {
     id: String(c.id),
     name: c.name,
@@ -92,6 +97,7 @@ export function mapCategory(c: ApiCategory): Category {
     prep: formatPrep(c.prepTimeMinMinutes, c.prepTimeMaxMinutes),
     min: Number(c.minOrder),
     img: c.image_url,
+    available,
     clubPartnerIds: (c.clubPartnerIds ?? []).map(String),
   };
 }
@@ -121,6 +127,8 @@ export function mapItem(i: ApiItem): Item {
     portion: portionLabel(i),
     avgRating: i.avgRating == null ? null : Number(i.avgRating),
     ratingCount: Number(i.ratingCount ?? 0),
+    available: !(i.available === false || i.available === 0),
+    unavailableReason: i.unavailable_reason ?? null,
   };
 }
 

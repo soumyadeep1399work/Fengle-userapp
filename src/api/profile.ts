@@ -33,3 +33,19 @@ export async function patchNotificationSettings(patch: {
   );
   return { orderUpdates: notification_prefs.order_updates, promotions: notification_prefs.promotions };
 }
+
+/** Step 1 of changing the login number: texts a code to the NEW number. */
+export function requestPhoneChange(phone: string) {
+  return apiFetch<{ message: string; expires_in_minutes: number }>('/profile/phone/request-change', {
+    method: 'POST',
+    body: { phone },
+  });
+}
+
+/** Step 2: proves the new number with the code; the account's number is switched. */
+export function verifyPhoneChange(phone: string, otp: string) {
+  return apiFetch<{ profile: ApiProfile }>('/profile/phone/verify-change', {
+    method: 'POST',
+    body: { phone, otp },
+  });
+}

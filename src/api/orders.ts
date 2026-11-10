@@ -68,6 +68,10 @@ export async function placeOrderRequest(input: {
   address: string;
   method: PaymentMethod;
   couponCode?: string | null;
+  /** Optional hand-over details for the rider; kept apart from the map address. */
+  building?: string;
+  landmark?: string;
+  instructions?: string;
 }): Promise<PlaceOrderResult> {
   const data = await apiFetch<{
     order?: ApiOrder;
@@ -84,6 +88,9 @@ export async function placeOrderRequest(input: {
       delivery_address: input.address,
       payment_method: input.method,
       ...(input.couponCode ? { coupon_code: input.couponCode } : {}),
+      ...(input.building ? { delivery_building: input.building } : {}),
+      ...(input.landmark ? { delivery_landmark: input.landmark } : {}),
+      ...(input.instructions ? { delivery_instructions: input.instructions } : {}),
     },
   });
   if (data.orders) return { message: data.message, placed: data.orders };
@@ -147,6 +154,10 @@ interface ApiOrderRow extends ApiOrder {
   picked_up_at?: string | null;
   delivered_at?: string | null;
   category_name?: string;
+  /** Rupees taken off by a coupon (the raw order column). */
+  coupon_discount_amount?: string | number | null;
+  /** Rupees saved on dishes that were on offer; sent by newer backends. */
+  offer_savings?: string | number | null;
   categories?: { id: number; name: string }[];
   /** Detail only. */
   rider?: { name: string; phone: string } | null;
@@ -186,6 +197,16 @@ function mapOrder(row: ApiOrderRow, apiLines: ApiOrderLine[]): OrderRecord {
       listPrice: l.list_price == null ? null : Number(l.list_price),
     }));
   const categoryIds = (row.categories ?? []).map((c) => String(c.id));
+  const itemTotal = Number(row.item_total);
+  const tax = Number(row.cgst_amount) + Number(row.sgst_amount);
+  const couponDiscount =
+    row.coupon_discount_amount != null
+      ? Number(row.coupon_discount_amount)
+      : Math.max(0, Math.round((itemTotal + Number(row.delivery_fee) + tax - Number(row.grand_total)) * 100) / 100);
+  const offerSavings =
+    row.offer_savings != null
+      ? Number(row.offer_savings)
+      : lines.reduce((n, l) => n + (l.listPrice != null && l.unitPrice != null ? (l.listPrice - l.unitPrice) * l.qty : 0), 0);
   const createdClock = formatClock(row.created_at);
 
   return {
@@ -195,10 +216,12 @@ function mapOrder(row: ApiOrderRow, apiLines: ApiOrderLine[]): OrderRecord {
     catName: row.category_name || 'Your order',
     prep: '',
     lines,
-    subtotal: Number(row.item_total),
+    subtotal: itemTotal,
     fee: Number(row.delivery_fee),
-    tax: Number(row.cgst_amount) + Number(row.sgst_amount),
+    tax,
     total: Number(row.grand_total),
+    couponDiscount: Number.isFinite(couponDiscount) ? couponDiscount : 0,
+    offerSavings: Number.isFinite(offerSavings) ? offerSavings : 0,
     payLabel: PAY_LABEL[row.payment_method] ?? row.payment_method,
     statusStep: STATUS_STEP[row.status] ?? 0,
     placedTime: createdClock ?? '',

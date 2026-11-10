@@ -67,7 +67,7 @@ export default function OrderHistoryScreen({ navigation }: Props) {
       const available = new Map<string, Item>();
       for (const categoryId of order.categoryIds) {
         const detail = await fetchCategory(categoryId);
-        detail.sections.forEach((s) => s.items.forEach((i) => available.set(i.id, i)));
+        detail.sections.forEach((s) => s.items.forEach((i) => i.available && available.set(i.id, i)));
       }
       const cartItems: Record<string, number> = {};
       const missing: string[] = [];
@@ -80,7 +80,7 @@ export default function OrderHistoryScreen({ navigation }: Props) {
         return;
       }
       replaceCart(cartItems);
-      navigation.navigate('Cart');
+      navigation.navigate('Cart', undefined, { pop: true });
       if (missing.length > 0) {
         Alert.alert('Some dishes were left out', `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not available near you right now.`);
       }
@@ -95,6 +95,42 @@ export default function OrderHistoryScreen({ navigation }: Props) {
     if (action === 'Reorder') handleReorder(order);
     else navigation.navigate('OrderStatus', { orderId: order.id });
   }
+
+  // Orders still on their way come first; delivered and cancelled ones sit under "Previous".
+  const current = orders.filter((o) => !o.cancelled && o.statusStep < 4);
+  const previous = orders.filter((o) => o.cancelled || o.statusStep >= 4);
+
+  const renderOrder = (order: OrderRecord) => {
+          const { tone, label, action } = describe(order);
+          const badge = BADGE_STYLE[tone];
+          const busy = reorderingId === order.id;
+          return (
+            <View key={order.id} style={styles.card}>
+              <View style={styles.rowTop}>
+                <Text style={styles.catName} numberOfLines={1}>{order.catName}</Text>
+                <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+                  <Text style={[styles.badgeLabel, { color: badge.fg }]}>{label}</Text>
+                </View>
+              </View>
+              <Text style={styles.summary} numberOfLines={1}>
+                {order.lines.map((l) => `${l.qty} × ${l.name}${l.portion ? ` (${l.portion})` : ''}`).join(', ')}
+              </Text>
+              <Text style={styles.meta}>{formatMoney(order.total)} · {order.placedDate} · #{displayOrderId(order.id)}</Text>
+              {!order.cancelled && order.couponDiscount + order.offerSavings > 0 && (
+                <Text style={styles.savedLine}>You saved {formatMoney(order.couponDiscount + order.offerSavings)} on this order</Text>
+              )}
+              <View style={styles.actionsRow}>
+                <Pressable onPress={() => onPrimary(order, action)} disabled={busy} style={styles.actionBtn}>
+                  <Text style={styles.actionLabel}>{busy ? 'Checking…' : action}</Text>
+                </Pressable>
+                <View style={styles.actionDivider} />
+                <Pressable onPress={() => navigation.navigate('Invoice', { orderId: order.id })} style={styles.actionBtn}>
+                  <Text style={styles.actionLabel}>GST invoice</Text>
+                </Pressable>
+              </View>
+            </View>
+          );
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -118,38 +154,14 @@ export default function OrderHistoryScreen({ navigation }: Props) {
           <View style={styles.state}>
             <Text style={styles.stateTitle}>No orders yet</Text>
             <Text style={styles.stateBody}>Your orders will show up here once you place one.</Text>
-            <PrimaryButton label="Browse categories" onPress={() => navigation.navigate('Home')} height={44} style={{ marginTop: 12, alignSelf: 'stretch' }} />
+            <PrimaryButton label="Browse categories" onPress={() => navigation.navigate('Home', undefined, { pop: true })} height={44} style={{ marginTop: 12, alignSelf: 'stretch' }} />
           </View>
         )}
 
-        {orders.map((order) => {
-          const { tone, label, action } = describe(order);
-          const badge = BADGE_STYLE[tone];
-          const busy = reorderingId === order.id;
-          return (
-            <View key={order.id} style={styles.card}>
-              <View style={styles.rowTop}>
-                <Text style={styles.catName} numberOfLines={1}>{order.catName}</Text>
-                <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-                  <Text style={[styles.badgeLabel, { color: badge.fg }]}>{label}</Text>
-                </View>
-              </View>
-              <Text style={styles.summary} numberOfLines={1}>
-                {order.lines.map((l) => `${l.qty} × ${l.name}${l.portion ? ` (${l.portion})` : ''}`).join(', ')}
-              </Text>
-              <Text style={styles.meta}>{formatMoney(order.total)} · {order.placedDate} · #{displayOrderId(order.id)}</Text>
-              <View style={styles.actionsRow}>
-                <Pressable onPress={() => onPrimary(order, action)} disabled={busy} style={styles.actionBtn}>
-                  <Text style={styles.actionLabel}>{busy ? 'Checking…' : action}</Text>
-                </Pressable>
-                <View style={styles.actionDivider} />
-                <Pressable onPress={() => navigation.navigate('Invoice', { orderId: order.id })} style={styles.actionBtn}>
-                  <Text style={styles.actionLabel}>GST invoice</Text>
-                </Pressable>
-              </View>
-            </View>
-          );
-        })}
+        {current.length > 0 && <Text style={styles.sectionHead}>Current orders</Text>}
+        {current.map(renderOrder)}
+        {previous.length > 0 && <Text style={styles.sectionHead}>Previous orders</Text>}
+        {previous.map(renderOrder)}
       </ScrollView>
       <BottomNavBar active="history" />
     </SafeAreaView>
@@ -158,6 +170,8 @@ export default function OrderHistoryScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.surface },
+  savedLine: { marginTop: 4, fontSize: 12, fontFamily: fonts.bodyExtraBold, color: colors.veg },
+  sectionHead: { marginTop: 6, marginBottom: 10, fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
   title: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 10, fontFamily: fonts.heading, fontSize: 22, color: colors.ink },
   scroll: { paddingHorizontal: 18, paddingBottom: 24 },
   state: { marginTop: 40, alignItems: 'stretch', paddingHorizontal: 8 },

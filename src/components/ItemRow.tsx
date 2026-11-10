@@ -22,8 +22,10 @@ export default function ItemRow({ item, qty, onAdd, onIncrement, onDecrement }: 
   const { isFavorite, toggleFavorite } = useFavorites();
   const favorite = isFavorite(item.id);
   const [photoFailed, setPhotoFailed] = useState(false);
+  // Shown in the menu but can't be ordered right now: the whole row fades and says so.
+  const down = !item.available;
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, down && styles.rowDown]}>
       <View style={styles.info}>
         <View style={styles.titleLine}>
           <VegDot veg={item.veg} />
@@ -42,6 +44,11 @@ export default function ItemRow({ item, qty, onAdd, onIncrement, onDecrement }: 
             <Text style={styles.ratingText}>{item.avgRating.toFixed(1)} ({item.ratingCount})</Text>
           </View>
         )}
+        {down && (
+          <Text style={styles.downLabel}>
+            {item.unavailableReason === 'out_of_area' ? 'Currently unavailable in your area' : 'Currently unavailable'}
+          </Text>
+        )}
         <View style={styles.priceRow}>
           <PriceTag price={item.price} offerPrice={item.offerPrice} style={styles.price} />
           {item.offerPrice != null && !!item.offerEndsAt && (
@@ -57,7 +64,7 @@ export default function ItemRow({ item, qty, onAdd, onIncrement, onDecrement }: 
             <View style={styles.photoDot} />
           </LinearGradient>
         )}
-        {qty === 0 ? (
+        {down ? null : qty === 0 ? (
           <Pressable onPress={onAdd} style={styles.addBtn}>
             <Text style={styles.addLabel}>ADD</Text>
           </Pressable>
@@ -85,6 +92,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.borderLight,
   },
+  rowDown: { opacity: 0.45 },
+  downLabel: { marginTop: 6, fontFamily: fonts.bodyExtraBold, fontSize: 12, color: colors.nonVeg },
   info: { flex: 1, minWidth: 0 },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   heart: { marginLeft: 'auto', paddingLeft: 6 },

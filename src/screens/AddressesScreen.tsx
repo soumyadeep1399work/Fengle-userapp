@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -7,11 +7,14 @@ import { colors, fonts, radii } from '../theme';
 import { useAddresses } from '../context/AddressContext';
 import { BackChevronIcon } from '../components/Icons';
 import { usePullRefresh } from '../utils/usePullRefresh';
+import { liveSubtitle } from '../utils/useLiveLocation';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Addresses'>;
 
 export default function AddressesScreen({ navigation }: Props) {
-  const { addresses, selectedId, selectAddress, deleteAddress, refreshAddresses } = useAddresses();
+  const {
+    addresses, selectedId, selectAddress, deleteAddress, refreshAddresses, followingLive, setFollowCurrent, liveStatus, liveLocation,
+  } = useAddresses();
   const refresh = usePullRefresh(refreshAddresses);
 
   function confirmDelete(id: string, label: string) {
@@ -40,8 +43,28 @@ export default function AddressesScreen({ navigation }: Props) {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} refreshControl={refresh}>
+        <Pressable
+          onPress={() => {
+            if (liveStatus === 'denied') Linking.openSettings().catch(() => {});
+            setFollowCurrent(true);
+          }}
+          style={[styles.card, followingLive && styles.cardSelected]}
+        >
+          <View style={styles.labelRow}>
+            <View style={[styles.radio, followingLive && styles.radioSelected]}>
+              {followingLive && <View style={styles.radioDot} />}
+            </View>
+            <Text style={styles.label}>Current location</Text>
+            {followingLive && (
+              <View style={styles.selectedBadge}><Text style={styles.selectedLabel}>DELIVERING HERE</Text></View>
+            )}
+          </View>
+          <Text style={styles.detail}>{liveSubtitle(liveStatus, liveLocation?.detail)}</Text>
+          <Text style={styles.liveNote}>Updates by itself while the app is open. Pick a saved address below to stop following.</Text>
+        </Pressable>
+
         {addresses.map((a) => {
-          const selected = a.id === selectedId;
+          const selected = !followingLive && a.id === selectedId;
           return (
             <Pressable
               key={a.id}
@@ -94,6 +117,7 @@ const styles = StyleSheet.create({
   selectedBadge: { backgroundColor: colors.primary, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
   selectedLabel: { fontSize: 9, fontFamily: fonts.bodyExtraBold, color: colors.surfaceCream },
   detail: { marginTop: 6, fontSize: 12.5, lineHeight: 19, color: colors.bodyMuted },
+  liveNote: { marginTop: 6, fontSize: 11, lineHeight: 16, color: colors.mutedLight },
   actionsRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   actionBtn: { height: 32, paddingHorizontal: 14, borderRadius: 99, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   actionLabel: { fontSize: 12, fontFamily: fonts.bodyBold, color: colors.ink },

@@ -1,65 +1,39 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WebView, WebViewMessageEvent } from 'react-native-webview';
+import MapView, { PROVIDER_GOOGLE, Region } from 'react-native-maps';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { colors, fonts, radii } from '../theme';
 import { BackChevronIcon, PinIcon, SearchIcon } from '../components/Icons';
 import PrimaryButton from '../components/PrimaryButton';
 import { Coords, getCurrentCoords, reverseGeocode } from '../utils/location';
-import { PlaceResult, searchPlaces } from '../utils/placeSearch';
-import { MAP_ATTRIBUTION, MAP_TILE_URL } from '../utils/mapConfig';
+import { PlaceResult, getPlaceCoords, newSessionToken, searchPlaces } from '../utils/googlePlaces';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MapPicker'>;
 
 // Newtown, Kolkata — where Phase 1 launches — used only when there's no
 // existing pin and the phone's location isn't available.
 const FALLBACK: Coords = { lat: 22.58, lng: 88.47 };
-const ZOOM = 17;
 const PIN_SIZE = 44;
+// Roughly street level.
+const DELTA = 0.006;
 
-// Leaflet + OpenStreetMap inside a WebView: no API key and works in Expo Go.
-// The centre pin is drawn by React Native on top; the page only reports where
-// the map centre is after each pan/zoom.
-function buildHtml(start: Coords): string {
-  return `<!DOCTYPE html>
-<html><head>
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>html,body,#map{height:100%;margin:0;padding:0;background:#efe9e4}</style>
-</head><body><div id="map"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-function post(o){window.ReactNativeWebView.postMessage(JSON.stringify(o));}
-if (typeof L === 'undefined') {
-  post({type:'error'});
-} else {
-  var map = L.map('map').setView([${start.lat}, ${start.lng}], ${ZOOM});
-  L.tileLayer(${JSON.stringify(MAP_TILE_URL)}, {maxZoom: 19, attribution: ${JSON.stringify(MAP_ATTRIBUTION)}}).addTo(map);
-  var me = null;
-  map.on('moveend', function () { var c = map.getCenter(); post({type:'move', lat:c.lat, lng:c.lng}); });
-  window.goTo = function (lat, lng) {
-    map.setView([lat, lng], ${ZOOM});
-    if (me) { me.setLatLng([lat, lng]); }
-    else { me = L.circleMarker([lat, lng], {radius: 8, color: '#fff', weight: 3, fillColor: '#4B18A6', fillOpacity: 1}).addTo(map); }
-  };
-  post({type:'ready'});
-}
-</script></body></html>`;
+function regionFor(c: Coords): Region {
+  return { latitude: c.lat, longitude: c.lng, latitudeDelta: DELTA, longitudeDelta: DELTA };
 }
 
 export default function MapPickerScreen({ navigation, route }: Props) {
   const start = route.params ? { lat: route.params.lat, lng: route.params.lng } : null;
-  const webRef = useRef<WebView>(null);
+  const mapRef = useRef<MapView>(null);
   const requestId = useRef(0);
-  // Built once: a changing HTML string would reload the WebView and reset the map.
-  const [html] = useState(() => buildHtml(start ?? FALLBACK));
+  // Built once so a re-render never snaps the map back to where it started.
+  const [initialRegion] = useState(() => regionFor(start ?? FALLBACK));
+  const sessionRef = useRef(newSessionToken());
   const [center, setCenter] = useState<Coords>(start ?? FALLBACK);
   const [address, setAddress] = useState('');
   const [resolving, setResolving] = useState(true);
   const [mapReady, setMapReady] = useState(false);
-  const [mapFailed, setMapFailed] = useState(false);
   const [locating, setLocating] = useState(false);
 
   const [query, setQuery] = useState('');
@@ -88,7 +62,7 @@ export default function MapPickerScreen({ navigation, route }: Props) {
       setSearching(true);
       setSearchFailed(false);
       try {
-        const found = await searchPlaces(q, centerRef.current, controller.signal);
+        const found = await searchPlaces(q, centerRef.current, sessionRef.current, controller.signal);
         if (!controller.signal.aborted) setResults(found);
       } catch {
         if (!controller.signal.aborted) {
@@ -111,12 +85,17 @@ export default function MapPickerScreen({ navigation, route }: Props) {
     return () => sub.remove();
   }, []);
 
-  function handlePickResult(r: PlaceResult) {
+  async function handlePickResult(r: PlaceResult) {
     skipNextSearch.current = true;
     setQuery(r.title);
     setResults([]);
     Keyboard.dismiss();
-    goTo(r.coords);
+    try {
+      goTo(await getPlaceCoords(r.id, sessionRef.current));
+      sessionRef.current = newSessionToken();
+    } catch {
+      Alert.alert('Couldn’t open that place', 'Please try another search, or drag the map to place the pin.');
+    }
   }
 
   const resolve = useCallback(async (c: Coords) => {
@@ -130,29 +109,22 @@ export default function MapPickerScreen({ navigation, route }: Props) {
   }, []);
 
   const goTo = useCallback((c: Coords) => {
-    webRef.current?.injectJavaScript(`window.goTo(${c.lat}, ${c.lng}); true;`);
+    mapRef.current?.animateToRegion(regionFor(c), 350);
   }, []);
 
-  function handleMessage(e: WebViewMessageEvent) {
-    let msg: { type: string; lat?: number; lng?: number };
-    try {
-      msg = JSON.parse(e.nativeEvent.data);
-    } catch {
-      return;
-    }
-    if (msg.type === 'move' && msg.lat != null && msg.lng != null) {
-      const c = { lat: msg.lat, lng: msg.lng };
-      centerRef.current = c;
-      setCenter(c);
-      resolve(c);
-    } else if (msg.type === 'ready') {
-      setMapReady(true);
-      // With no starting pin, jump to the user's location if permission was already granted.
-      if (!start) {
-        getCurrentCoords({ silent: true }).then(goTo).catch(() => {});
-      }
-    } else if (msg.type === 'error') {
-      setMapFailed(true);
+  function handleRegionChange(r: Region) {
+    const c = { lat: r.latitude, lng: r.longitude };
+    centerRef.current = c;
+    setCenter(c);
+    resolve(c);
+  }
+
+  function handleMapReady() {
+    setMapReady(true);
+    resolve(centerRef.current);
+    // With no starting pin, jump to the user's location if permission was already granted.
+    if (!start) {
+      getCurrentCoords({ silent: true }).then(goTo).catch(() => {});
     }
   }
 
@@ -185,32 +157,23 @@ export default function MapPickerScreen({ navigation, route }: Props) {
       </View>
 
       <View style={styles.mapWrap}>
-        <WebView
-          ref={webRef}
-          // A real https base URL makes the page send a Referer, which
-          // OpenStreetMap's tile servers expect from apps.
-          source={{ html, baseUrl: 'https://com.fengle.customer.app/' }}
-          originWhitelist={['*']}
-          javaScriptEnabled
-          domStorageEnabled
-          scrollEnabled={false}
-          bounces={false}
-          overScrollMode="never"
-          setSupportMultipleWindows={false}
-          onMessage={handleMessage}
-          onError={() => setMapFailed(true)}
-          onHttpError={() => setMapFailed(true)}
+        <MapView
+          ref={mapRef}
+          provider={PROVIDER_GOOGLE}
           style={styles.web}
+          initialRegion={initialRegion}
+          onMapReady={handleMapReady}
+          onRegionChangeComplete={handleRegionChange}
+          rotateEnabled={false}
+          pitchEnabled={false}
+          toolbarEnabled={false}
+          showsCompass={false}
+          showsMyLocationButton={false}
         />
 
-        {!mapReady && !mapFailed && (
+        {!mapReady && (
           <View style={styles.mapOverlay}>
             <ActivityIndicator color={colors.primary} />
-          </View>
-        )}
-        {mapFailed && (
-          <View style={styles.mapOverlay}>
-            <Text style={styles.mapFailedText}>Couldn’t load the map. Check your connection and try again.</Text>
           </View>
         )}
 

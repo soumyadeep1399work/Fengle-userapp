@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -10,6 +11,8 @@ import { useCart } from '../context/CartContext';
 import { COD_PAY_LABEL, useOrders } from '../context/OrdersContext';
 import { useAddresses } from '../context/AddressContext';
 import { useProfile } from '../context/ProfileContext';
+import { useAuth } from '../context/AuthContext';
+import { liveSubtitle } from '../utils/useLiveLocation';
 import { PaymentMethod } from '../types';
 import { ApiError } from '../api/client';
 import { isQuotable } from '../api/cart';
@@ -39,7 +42,9 @@ export default function CheckoutScreen({ navigation }: Props) {
     couponCode, couponDiscount, couponError, couponChecking, applyCoupon, removeCoupon,
   } = useCart();
   const { addPlacedOrder } = useOrders();
-  const { addresses, selectedId, selectAddress, selectedAddress } = useAddresses();
+  const {
+    addresses, selectedId, selectAddress, deliveryTarget, followingLive, setFollowCurrent, liveStatus, liveLocation, setLocationFrozen,
+  } = useAddresses();
   const { profile } = useProfile();
   const [addrSheetOpen, setAddrSheetOpen] = useState(false);
   const [methods, setMethods] = useState<PaymentMethodOption[]>([]);
@@ -54,7 +59,48 @@ export default function CheckoutScreen({ navigation }: Props) {
   const [rzpContext, setRzpContext] = useState<{ orderId: number; amountPaise: number; razorpayOrderId: string } | null>(null);
   const rzpResolve = useRef<((ok: boolean) => void) | null>(null);
 
-  const address = selectedAddress;
+  const address = deliveryTarget;
+  // A GPS point has no flat/landmark, so the customer adds it here before ordering.
+  const [building, setBuilding] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const needsExtra = !!address?.isLive;
+  const { user } = useAuth();
+
+  // The flat/landmark for a place rarely changes, so remember it per delivery address from the last order and prefill it.
+  // Delivery instructions are different every time, so they always start empty.
+  const extrasKey = user ? `delivery_extras_v1_${user.id}` : null;
+  const targetId = address?.id ?? '';
+  useEffect(() => {
+    if (!extrasKey || !targetId) return;
+    let cancelled = false;
+    AsyncStorage.getItem(extrasKey)
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        const saved = (JSON.parse(raw) as Record<string, { building?: string; landmark?: string }>)[targetId];
+        if (!saved) return;
+        setBuilding((b) => b || saved.building || '');
+        setLandmark((l) => l || saved.landmark || '');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [extrasKey, targetId]);
+  // A GPS point alone can't be delivered to: it needs a flat/house or a landmark.
+  const detailsOk = !needsExtra || building.trim().length > 0 || landmark.trim().length > 0;
+
+  // Hold the delivery point still while paying: moving doesn't change it under their feet.
+  useEffect(() => {
+    setLocationFrozen(true);
+    return () => setLocationFrozen(false);
+  }, [setLocationFrozen]);
+  // Dish offers (struck-through prices) plus the coupon, shown as one friendly total.
+  const offerSaving = Object.entries(cart.items).reduce((n, [id, qty]) => {
+    const it = getItem(id);
+    return n + (it.offerPrice != null ? (it.price - it.offerPrice) * qty : 0);
+  }, 0);
+  const totalSaving = offerSaving + (couponApplied ? couponDiscount : 0);
   const summaryLines = Object.entries(cart.items).map(([id, qty]) => ({ id, item: getItem(id), qty }));
 
   const loadMethods = useCallback(async () => {
@@ -76,7 +122,7 @@ export default function CheckoutScreen({ navigation }: Props) {
   // Fengle credits pays the whole bill or nothing, so it can't be chosen when short.
   const isSelectable = (m: PaymentMethodOption) => m.enabled && !(m.id === 'wallet' && (m.balance ?? 0) < toPay);
   const chosen = methods.find((m) => m.id === pay && isSelectable(m)) ?? methods.find(isSelectable) ?? null;
-  const canPay = !!address && billReady && !!chosen && !placing;
+  const canPay = !!address && billReady && !!chosen && !placing && detailsOk;
 
   // Confirms an online payment. With no Razorpay keys the backend accepts a
   // dummy confirmation; with real keys, Razorpay Checkout opens in a WebView
@@ -148,10 +194,24 @@ export default function CheckoutScreen({ navigation }: Props) {
       const result = await placeOrderRequest({
         items: cart.items,
         coords: { lat: address.lat, lng: address.lng },
-        address: address.detail,
+        // The map address stays as it is; the hand-over details travel in their own fields.
+        address: address.detail || `Pinned location (${address.lat.toFixed(5)}, ${address.lng.toFixed(5)})`,
+        building: building.trim(),
+        landmark: landmark.trim(),
+        instructions: instructions.trim(),
         method,
         couponCode: couponApplied ? couponCode : undefined,
       });
+
+      if (extrasKey && address.id) {
+        AsyncStorage.getItem(extrasKey)
+          .then((raw) => {
+            const all = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+            all[address.id] = { building: building.trim(), landmark: landmark.trim() };
+            return AsyncStorage.setItem(extrasKey, JSON.stringify(all));
+          })
+          .catch(() => {});
+      }
 
       for (const p of result.placed) {
         if (!(await settlePayment(p.order, p.payment, method))) return;
@@ -211,7 +271,33 @@ export default function CheckoutScreen({ navigation }: Props) {
               <Text style={styles.changeLabel}>{address ? 'Change' : 'Add'}</Text>
             </Pressable>
           </View>
-          {address && <Text style={styles.addrDetail}>{address.detail}</Text>}
+          {address && !!address.detail && <Text style={styles.addrDetail}>{address.detail}</Text>}
+          <Text style={styles.extraLabel}>Help the rider find you{needsExtra ? '' : ' (optional)'}</Text>
+          <TextInput
+            value={building}
+            onChangeText={setBuilding}
+            placeholder="Flat / house no., building, floor"
+            placeholderTextColor={colors.faint}
+            maxLength={120}
+            style={styles.extraInput}
+          />
+          <TextInput
+            value={landmark}
+            onChangeText={setLandmark}
+            placeholder="Landmark (e.g. near the temple)"
+            placeholderTextColor={colors.faint}
+            maxLength={120}
+            style={styles.extraInput}
+          />
+          <TextInput
+            value={instructions}
+            onChangeText={setInstructions}
+            placeholder="Delivery instructions (e.g. call at the gate)"
+            placeholderTextColor={colors.faint}
+            maxLength={250}
+            style={styles.extraInput}
+          />
+          {needsExtra && !detailsOk && <Text style={styles.extraHint}>Add a flat/house number or a landmark so the rider can reach you.</Text>}
         </View>
 
         <View style={styles.couponRow}>
@@ -313,6 +399,7 @@ export default function CheckoutScreen({ navigation }: Props) {
               <Text style={styles.toPayLabel}>To pay</Text>
               <Text style={styles.toPayLabel}>{formatMoney(toPay)}</Text>
             </View>
+            {totalSaving > 0 && <Text style={styles.savingLine}>You’re saving {formatMoney(totalSaving)} on this order</Text>}
           </View>
         </View>
       </ScrollView>
@@ -326,8 +413,16 @@ export default function CheckoutScreen({ navigation }: Props) {
       <AddressSheet
         visible={addrSheetOpen}
         addresses={addresses}
-        selectedId={selectedId}
+        selectedId={followingLive ? '' : selectedId}
         onSelect={selectAddress}
+        currentLocation={{
+          subtitle: liveSubtitle(liveStatus, liveLocation?.detail),
+          selected: followingLive,
+          onSelect: () => {
+            if (liveStatus === 'denied') Linking.openSettings().catch(() => {});
+            setFollowCurrent(true);
+          },
+        }}
         onConfirm={() => setAddrSheetOpen(false)}
         onClose={() => setAddrSheetOpen(false)}
         onAddNew={() => {
@@ -367,6 +462,9 @@ const styles = StyleSheet.create({
   changeBtn: { height: 30, paddingHorizontal: 14, borderRadius: 99, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   changeLabel: { fontSize: 12, fontFamily: fonts.bodyBold, color: colors.ink },
   addrDetail: { marginTop: 6, fontSize: 12.5, color: colors.bodyMuted },
+  extraLabel: { marginTop: 12, fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
+  extraHint: { marginTop: 6, fontSize: 11.5, color: colors.conflictRed },
+  extraInput: { marginTop: 8, height: 44, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.border, paddingHorizontal: 12, fontSize: 13.5, fontFamily: fonts.bodyMedium, color: colors.ink, backgroundColor: colors.white },
   couponRow: { marginTop: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   couponBrowse: { fontSize: 12, fontFamily: fonts.bodyBold, color: colors.primaryMid },
   couponInputRow: { marginTop: 8, flexDirection: 'row', gap: 8 },
@@ -394,6 +492,7 @@ const styles = StyleSheet.create({
   summaryLine: { fontSize: 13, color: colors.bodyMuted },
   summaryDivider: { marginTop: 12, marginBottom: 10, borderTopWidth: 1, borderTopColor: colors.borderAlt },
   toPayDivider: { marginTop: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.borderAlt, flexDirection: 'row', justifyContent: 'space-between' },
+  savingLine: { marginTop: 8, fontSize: 12.5, fontFamily: fonts.bodyExtraBold, color: colors.veg, textAlign: 'right' },
   toPayLabel: { fontSize: 15, fontFamily: fonts.bodyExtraBold, color: colors.ink },
   footer: { padding: 14, paddingHorizontal: 18, borderTopWidth: 1, borderTopColor: colors.borderAlt },
   payBtn: { height: 50, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },

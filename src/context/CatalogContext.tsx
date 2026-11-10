@@ -14,7 +14,9 @@ interface CatalogContextValue {
   categories: Category[];
   categoriesStatus: 'loading' | 'ready' | 'error';
   reloadCategories: () => Promise<void>;
-  /** Coordinates of the selected delivery address; null until the user has one. */
+  /** Re-reads which categories are available without any loading state, for background polling. */
+  refreshCategoriesQuietly: () => Promise<void>;
+  /** Coordinates the menu is filtered by: the customer's live position or selected address; null until there is one. */
   location: Coords | null;
   /** Items + sections for one category, filtered to kitchens that reach the delivery address. */
   fetchCategory: (id: string) => Promise<CategoryDetail>;
@@ -24,7 +26,7 @@ interface CatalogContextValue {
 
 const CatalogContext = createContext<CatalogContextValue | undefined>(undefined);
 
-const POPULAR_MAX = 6;
+const POPULAR_MAX = 10;
 
 /**
  * Thrown when a location-based read is attempted without a delivery location.
@@ -47,14 +49,14 @@ export class LocationError extends Error {
 }
 
 export function CatalogProvider({ children }: { children: React.ReactNode }) {
-  const { selectedAddress, loaded, loadFailed } = useAddresses();
+  const { deliveryTarget, loaded, loadFailed } = useAddresses();
   const [categories, setCategoryList] = useState<Category[]>([]);
   const [categoriesStatus, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [popularPicks, setPopularPicks] = useState<PopularPick[]>([]);
 
   const location = useMemo<Coords | null>(
-    () => (selectedAddress ? { lat: selectedAddress.lat, lng: selectedAddress.lng } : null),
-    [selectedAddress?.lat, selectedAddress?.lng]
+    () => (deliveryTarget ? { lat: deliveryTarget.lat, lng: deliveryTarget.lng } : null),
+    [deliveryTarget?.lat, deliveryTarget?.lng]
   );
 
   // With a delivery location the list only holds categories that can actually
@@ -68,6 +70,16 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
       setStatus('ready');
     } catch {
       setStatus('error');
+    }
+  }, [location]);
+
+  const refreshCategoriesQuietly = useCallback(async () => {
+    try {
+      const list = await fetchCategories(location);
+      setCategories(list);
+      setCategoryList(list);
+    } catch {
+      // keep what is on screen
     }
   }, [location]);
 
@@ -132,7 +144,7 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
   }, [categories, location]);
 
   const value: CatalogContextValue = {
-    categories, categoriesStatus, reloadCategories, location, fetchCategory, search, popularPicks,
+    categories, categoriesStatus, reloadCategories, refreshCategoriesQuietly, location, fetchCategory, search, popularPicks,
   };
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;

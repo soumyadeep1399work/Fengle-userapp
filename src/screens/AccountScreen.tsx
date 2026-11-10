@@ -5,22 +5,27 @@ import Constants from 'expo-constants';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
-import { colors, fonts, radii } from '../theme';
-import { PROFILE_ROWS } from '../data/mock';
+import { colors, fonts } from '../theme';
 import { useAddresses } from '../context/AddressContext';
 import { useAuth } from '../context/AuthContext';
 import { useFavorites } from '../context/FavoritesContext';
 import { initialsOf, useProfile } from '../context/ProfileContext';
+import { formatMoney } from '../utils/money';
 import BottomNavBar from '../components/BottomNavBar';
-import { NavAccountIcon } from '../components/Icons';
+import {
+  ChevronRightIcon, FileTextIcon, HeadsetIcon, HeartLineIcon, LogoutIcon, MapPinIcon, SettingsIcon, ShieldLockIcon, UserIcon, WalletIcon,
+} from '../components/AccountIcons';
 import { usePullRefresh } from '../utils/usePullRefresh';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Account'>;
 
 const ACCOUNT_DELETION_URL = 'https://fengle.in/data-deletion.html';
+const PRIVACY_POLICY_URL = 'https://www.fengle.in/privacy-policy.html';
+const VIOLET = colors.primaryMid;
+const LOGOUT_RED = '#D0342C';
 
 export default function AccountScreen({ navigation }: Props) {
-  const { addresses, refreshAddresses } = useAddresses();
+  const { refreshAddresses } = useAddresses();
   const { logout, user } = useAuth();
   const { profile, refreshProfile } = useProfile();
   const { favorites, refreshFavorites } = useFavorites();
@@ -38,55 +43,50 @@ export default function AccountScreen({ navigation }: Props) {
   const phone = profile?.phone ?? user?.phone ?? '';
   const phoneLabel = phone.length === 10 ? `+91 ${phone.slice(0, 5)} ${phone.slice(5)}` : phone;
 
-  const rows = PROFILE_ROWS.map((r) => {
-    if (r.label === 'Saved addresses') {
-      return { ...r, sub: addresses.length ? addresses.map((a) => a.label).join(', ') : 'None yet' };
-    }
-    if (r.label === 'Fengle credits' && profile) {
-      return { ...r, sub: `₹${profile.walletBalance.toFixed(2)} available` };
-    }
-    if (r.label === 'Favourites') {
-      return { ...r, sub: favorites.length ? `${favorites.length} dish${favorites.length === 1 ? '' : 'es'}` : 'Dishes you’ve hearted' };
-    }
-    if (r.label === 'Notifications' && profile) {
-      return { ...r, sub: profile.notificationPrefs.orderUpdates ? 'Order updates on' : 'Order updates off' };
-    }
-    return r;
-  });
+  const rows: { Icon: (p: { color: string }) => React.JSX.Element; label: string; sub?: string; onPress: () => void }[] = [
+    { Icon: UserIcon, label: 'Profile', sub: 'Update your personal information', onPress: () => navigation.navigate('EditProfile') },
+    { Icon: MapPinIcon, label: 'Saved Addresses', sub: 'Add, edit or delete delivery addresses', onPress: () => navigation.navigate('Addresses') },
+    {
+      Icon: WalletIcon,
+      label: 'Credits',
+      sub: profile ? `Available: ${formatMoney(profile.walletBalance)}` : 'Balance and history',
+      onPress: () => navigation.navigate('Wallet'),
+    },
+    {
+      Icon: HeartLineIcon,
+      label: 'Favourites',
+      sub: favorites.length ? `${favorites.length} dish${favorites.length === 1 ? '' : 'es'} you’ve hearted` : 'Dishes you’ve hearted',
+      onPress: () => navigation.navigate('Favorites'),
+    },
+    { Icon: SettingsIcon, label: 'Settings', sub: 'Notifications, app preferences', onPress: () => navigation.navigate('NotificationSettings') },
+    { Icon: HeadsetIcon, label: 'Support', sub: 'Help, complaints and enquiries', onPress: () => navigation.navigate('Support') },
+    { Icon: FileTextIcon, label: 'Terms & Conditions', onPress: () => navigation.navigate('TermsView') },
+    { Icon: ShieldLockIcon, label: 'Privacy Policy', onPress: () => Linking.openURL(PRIVACY_POLICY_URL).catch(() => {}) },
+  ];
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <Text style={styles.title}>Account</Text>
       <ScrollView contentContainerStyle={styles.scroll} style={{ flex: 1 }} refreshControl={refresh}>
-        <Pressable onPress={() => navigation.navigate('EditProfile')} style={styles.profileRow}>
+        <Pressable onPress={() => navigation.navigate('EditProfile')} style={styles.profileCard}>
           <View style={styles.avatar}>
-            {name ? (
-              <Text style={styles.avatarLabel}>{initialsOf(name)}</Text>
-            ) : (
-              <NavAccountIcon size={24} color={colors.surfaceCream2} />
-            )}
+            {name ? <Text style={styles.avatarLabel}>{initialsOf(name)}</Text> : <UserIcon color="#FFFFFF" size={28} />}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{name ?? 'Add your name'}</Text>
-            <View style={styles.phoneRow}>
-              <Text style={styles.phone}>{phoneLabel}</Text>
-              <View style={styles.verifiedBadge}><Text style={styles.verifiedLabel}>VERIFIED</Text></View>
-            </View>
+            <Text style={styles.name} numberOfLines={1}>{name ?? 'Add your name'}</Text>
+            {!!phoneLabel && <Text style={styles.phone}>{phoneLabel}</Text>}
           </View>
-          <Text style={styles.editLabel}>Edit</Text>
+          <ChevronRightIcon color={colors.ink} size={22} />
         </Pressable>
 
         {rows.map((r) => (
-          <Pressable
-            key={r.label}
-            onPress={() => r.target && navigation.navigate(r.target as any)}
-            style={styles.menuRow}
-          >
-            <View>
-              <Text style={styles.menuLabel}>{r.label}</Text>
-              <Text style={styles.menuSub}>{r.sub}</Text>
+          <Pressable key={r.label} onPress={r.onPress} style={styles.row}>
+            <View style={styles.rowIcon}><r.Icon color={VIOLET} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLabel}>{r.label}</Text>
+              {!!r.sub && <Text style={styles.rowSub} numberOfLines={1}>{r.sub}</Text>}
             </View>
-            <Text style={styles.chevron}>›</Text>
+            <ChevronRightIcon color={colors.ink} size={20} />
           </Pressable>
         ))}
 
@@ -95,10 +95,12 @@ export default function AccountScreen({ navigation }: Props) {
             logout();
             navigation.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
           }}
-          style={styles.logoutBtn}
+          style={styles.row}
         >
-          <Text style={styles.logoutLabel}>Log out</Text>
+          <View style={styles.rowIcon}><LogoutIcon color={LOGOUT_RED} /></View>
+          <Text style={[styles.rowLabel, { color: LOGOUT_RED, flex: 1 }]}>Logout</Text>
         </Pressable>
+
         {/* Google Play requires a way to request account deletion from inside the app. */}
         <Pressable onPress={() => Linking.openURL(ACCOUNT_DELETION_URL).catch(() => {})} style={styles.deleteBtn}>
           <Text style={styles.deleteLabel}>Delete my account</Text>
@@ -112,24 +114,18 @@ export default function AccountScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.surface },
-  title: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 10, fontFamily: fonts.heading, fontSize: 22, color: colors.ink },
-  scroll: { paddingHorizontal: 18, paddingBottom: 24 },
-  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10, paddingBottom: 18 },
-  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  avatarLabel: { fontSize: 18, fontFamily: fonts.bodyExtraBold, color: colors.surfaceCream2 },
-  name: { fontSize: 15.5, fontFamily: fonts.bodyExtraBold, color: colors.ink },
-  editLabel: { fontSize: 12.5, fontFamily: fonts.bodyBold, color: colors.primaryMid },
-  phoneRow: { marginTop: 2, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  phone: { fontSize: 12, color: colors.mutedLight },
-  verifiedBadge: { backgroundColor: colors.vegTintBg, borderRadius: 99, paddingHorizontal: 7, paddingVertical: 2 },
-  verifiedLabel: { fontSize: 9.5, fontFamily: fonts.bodyExtraBold, color: colors.veg },
-  menuRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
-  menuLabel: { fontSize: 14, fontFamily: fonts.bodyBold, color: colors.ink },
-  menuSub: { marginTop: 2, fontSize: 11.5, color: colors.mutedLight },
-  chevron: { fontSize: 17, color: '#B9ABB1' },
-  logoutBtn: { marginTop: 20, height: 48, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  logoutLabel: { fontSize: 14, fontFamily: fonts.bodyBold, color: colors.ink },
+  title: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8, fontFamily: fonts.heading, fontSize: 24, color: colors.ink, letterSpacing: -0.5 },
+  scroll: { paddingBottom: 24 },
+  profileCard: { flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: 16, marginTop: 6, marginBottom: 6, padding: 14, borderRadius: 18, backgroundColor: '#F3ECFD' },
+  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: VIOLET, alignItems: 'center', justifyContent: 'center' },
+  avatarLabel: { fontSize: 19, fontFamily: fonts.bodyExtraBold, color: '#FFFFFF' },
+  name: { fontSize: 17.5, fontFamily: fonts.bodyExtraBold, color: colors.ink },
+  phone: { marginTop: 2, fontSize: 13.5, fontFamily: fonts.bodyMedium, color: colors.body },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 14, paddingHorizontal: 20, borderTopWidth: 1, borderTopColor: colors.greyChipBg },
+  rowIcon: { width: 28, alignItems: 'center' },
+  rowLabel: { fontSize: 16, fontFamily: fonts.bodyExtraBold, color: colors.ink },
+  rowSub: { marginTop: 2, fontSize: 12.5, fontFamily: fonts.bodyMedium, color: colors.bodyMuted },
   deleteBtn: { marginTop: 14, alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12 },
   deleteLabel: { fontSize: 12.5, fontFamily: fonts.bodyBold, color: colors.muted, textDecorationLine: 'underline' },
-  version: { marginTop: 14, textAlign: 'center', fontSize: 11, color: colors.faint },
+  version: { marginTop: 6, textAlign: 'center', fontSize: 11, color: colors.faint },
 });

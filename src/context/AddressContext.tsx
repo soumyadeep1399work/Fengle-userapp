@@ -1,14 +1,28 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import { Address } from '../types';
 import * as api from '../api/addresses';
 import { useAuth } from './AuthContext';
+import { distanceMeters } from '../utils/location';
+import { LiveLocation, LiveStatus, MOVE_M, useLiveLocation } from '../utils/useLiveLocation';
 
 export interface AddressInput {
   label: string;
   detail: string;
   lat: number;
   lng: number;
+}
+
+/** Where the customer is being served right now: a saved address, or their live (GPS) position. */
+export interface DeliveryTarget {
+  id: string;
+  label: string;
+  area: string;
+  detail: string;
+  lat: number;
+  lng: number;
+  /** True for the auto-detected position, which has no house/flat details until the customer adds them. */
+  isLive: boolean;
 }
 
 interface AddressContextValue {
@@ -24,6 +38,17 @@ interface AddressContextValue {
   updateAddress: (id: string, input: AddressInput) => Promise<void>;
   deleteAddress: (id: string) => Promise<void>;
   refreshAddresses: () => Promise<void>;
+  /** The address kitchens/bill/checkout use: the live position (or the saved address it matches) while following, else the selected saved address. */
+  deliveryTarget: DeliveryTarget | null;
+  /** The customer chose "Current location" (the default) rather than pinning a saved address. */
+  followCurrent: boolean;
+  setFollowCurrent: (follow: boolean) => void;
+  /** Following AND location is actually working (not denied/off), for showing the right radio. */
+  followingLive: boolean;
+  liveLocation: LiveLocation | null;
+  liveStatus: LiveStatus;
+  /** Checkout holds the delivery point still while the customer pays. */
+  setLocationFrozen: (frozen: boolean) => void;
 }
 
 const AddressContext = createContext<AddressContextValue | undefined>(undefined);
@@ -38,6 +63,18 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const selectedIdRef = useRef('');
+
+  // "Current location" is how the app always starts: every fresh launch (the app closed from the recents list and opened
+  // again) follows where the customer is now. Picking a saved address pins it only for as long as the app stays open, until
+  // they tap "Current location" again. It is deliberately not remembered between launches.
+  const [followCurrent, setFollowCurrent] = useState(true);
+
+  // A different account (or logging out) starts from "Current location" too.
+  useEffect(() => {
+    setFollowCurrent(true);
+  }, [user?.id]);
+
+  const { live, status: liveStatus, setFrozen: setLocationFrozen } = useLiveLocation(!!user && followCurrent);
 
   const apply = useCallback((list: Address[]) => {
     const id = list.find((a) => a.isDefault)?.id ?? list[0]?.id ?? '';
@@ -85,6 +122,8 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
 
   const selectAddress = useCallback(
     (id: string) => {
+      // Choosing a saved address pins it, even if it's already the saved default.
+      setFollowCurrent(false);
       const previous = selectedIdRef.current;
       if (id === previous) return;
       selectedIdRef.current = id;
@@ -95,7 +134,7 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
         Alert.alert('Couldn’t switch address', e instanceof Error ? e.message : 'Please try again.');
       });
     },
-    []
+    [setFollowCurrent]
   );
 
   const addAddress = useCallback(
@@ -111,8 +150,9 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
         })
       );
       setLoaded(true);
+      setFollowCurrent(false);
     },
-    [apply]
+    [apply, setFollowCurrent]
   );
 
   const updateAddress = useCallback(async (id: string, input: AddressInput) => {
@@ -136,9 +176,36 @@ export function AddressProvider({ children }: { children: React.ReactNode }) {
 
   const selectedAddress = addresses.find((a) => a.id === selectedId) ?? null;
 
+  const deliveryTarget = useMemo<DeliveryTarget | null>(() => {
+    const saved = (a: Address): DeliveryTarget => ({
+      id: a.id, label: a.label, area: a.area, detail: a.detail, lat: a.lat, lng: a.lng, isLive: false,
+    });
+    if (followCurrent && live) {
+      // Standing at one of their saved places: use it, so the house/flat details come along.
+      let best: Address | null = null;
+      let bestD = Infinity;
+      for (const a of addresses) {
+        const d = distanceMeters(live.coords, { lat: a.lat, lng: a.lng });
+        if (d < bestD) {
+          best = a;
+          bestD = d;
+        }
+      }
+      if (best && bestD <= MOVE_M) return saved(best);
+      return {
+        id: 'live', label: 'Current location', area: live.area, detail: live.detail,
+        lat: live.coords.lat, lng: live.coords.lng, isLive: true,
+      };
+    }
+    return selectedAddress ? saved(selectedAddress) : null;
+  }, [followCurrent, live, addresses, selectedAddress]);
+
+  const followingLive = followCurrent && liveStatus !== 'denied' && liveStatus !== 'unavailable';
+
   const value: AddressContextValue = {
     addresses, loaded, loadFailed, selectedId, selectedAddress,
     selectAddress, addAddress, updateAddress, deleteAddress, refreshAddresses,
+    deliveryTarget, followCurrent, setFollowCurrent, followingLive, liveLocation: live, liveStatus, setLocationFrozen,
   };
 
   return <AddressContext.Provider value={value}>{children}</AddressContext.Provider>;

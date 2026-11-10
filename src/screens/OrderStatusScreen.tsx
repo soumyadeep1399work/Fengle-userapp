@@ -309,6 +309,10 @@ export default function OrderStatusScreen({ navigation, route }: Props) {
             </View>
           ))}
         </View>
+
+        <Pressable onPress={() => navigation.navigate('SupportNew', { orderId })} style={styles.helpLink}>
+          <Text style={styles.helpLinkLabel}>Need help with this order?</Text>
+        </Pressable>
       </ScrollView>
 
     </SafeAreaView>
@@ -369,6 +373,8 @@ const styles = StyleSheet.create({
   stepTime: { fontSize: 11.5, color: colors.mutedLight, flexShrink: 0 },
   hintBox: { marginTop: 4, padding: 13, borderRadius: radii.md, backgroundColor: colors.goldChipBg, flexDirection: 'row', alignItems: 'center', gap: 10 },
   hintText: { flex: 1, fontSize: 12, lineHeight: 17, color: colors.bodyMuted },
+  helpLink: { marginTop: 14, alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 12 },
+  helpLinkLabel: { fontSize: 13, fontFamily: fonts.bodyBold, color: colors.primaryMid, textDecorationLine: 'underline' },
   summaryCard: { marginTop: 16, padding: 14, borderRadius: radii.md, borderWidth: 1, borderColor: colors.borderAlt },
   summaryHead: { fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight, marginBottom: 8 },
   summaryLine: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
