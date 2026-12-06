@@ -16,11 +16,11 @@ import {
   ChevronRightIcon, FileTextIcon, HeadsetIcon, HeartLineIcon, LogoutIcon, MapPinIcon, SettingsIcon, ShieldLockIcon, UserIcon, WalletIcon,
 } from '../components/AccountIcons';
 import { usePullRefresh } from '../utils/usePullRefresh';
+import { PRIVACY_POLICY_URL } from '../data/links';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Account'>;
 
 const ACCOUNT_DELETION_URL = 'https://fengle.in/data-deletion.html';
-const PRIVACY_POLICY_URL = 'https://www.fengle.in/privacy-policy.html';
 const VIOLET = colors.primaryMid;
 const LOGOUT_RED = '#D0342C';
 

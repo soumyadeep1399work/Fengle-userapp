@@ -13,14 +13,17 @@ interface Props {
   onConfirm: () => void;
   onClose: () => void;
   onAddNew?: () => void;
+  title?: string;
+  confirmLabel?: string;
+  confirmDisabled?: boolean;
   /** The auto-following "Current location" choice, shown first. */
   currentLocation?: { subtitle: string; selected: boolean; onSelect: () => void };
 }
 
-export default function AddressSheet({ visible, addresses, selectedId, onSelect, onConfirm, onClose, onAddNew, currentLocation }: Props) {
+export default function AddressSheet({ visible, addresses, selectedId, onSelect, onConfirm, onClose, onAddNew, currentLocation, title = 'Deliver to', confirmLabel = 'Use this address', confirmDisabled }: Props) {
   return (
     <BottomSheet visible={visible} onClose={onClose} gap={6}>
-      <Text style={styles.title}>Deliver to</Text>
+      <Text style={styles.title}>{title}</Text>
       {currentLocation && (
         <Pressable
           onPress={currentLocation.onSelect}
@@ -54,7 +57,7 @@ export default function AddressSheet({ visible, addresses, selectedId, onSelect,
           <Text style={styles.addNewLabel}>+ Add a new address</Text>
         </Pressable>
       )}
-      <PrimaryButton label="Use this address" onPress={onConfirm} style={{ marginTop: 6 }} />
+      <PrimaryButton label={confirmLabel} disabled={confirmDisabled} onPress={onConfirm} style={{ marginTop: 6 }} />
     </BottomSheet>
   );
 }

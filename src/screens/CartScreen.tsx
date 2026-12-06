@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -13,14 +13,22 @@ import { BackChevronIcon, EmptyCartIcon } from '../components/Icons';
 import PrimaryButton from '../components/PrimaryButton';
 import RestaurantRatingSheet from '../components/RestaurantRatingSheet';
 import { usePullRefresh } from '../utils/usePullRefresh';
+import { useQuoteWatch } from '../utils/useQuoteWatch';
+import AddressSheet from '../components/AddressSheet';
+import { useAddresses } from '../context/AddressContext';
+import { liveSubtitle } from '../utils/useLiveLocation';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Cart'>;
 
 export default function CartScreen({ navigation }: Props) {
   const {
     cart, incrementItem, decrementItem, subtotal, fee, tax, toPay, itemCount, alongsidePartners,
-    nudgeAmount, minOrder, canCheckout, billReady, blockReason, quoteStatus, refreshQuote,
+    nudgeAmount, minOrder, canCheckout, billReady, blockReason, quoteStatus, refreshQuote, requoteQuietly,
   } = useCart();
+  useQuoteWatch(requoteQuietly);
+  const { addresses, selectedId, selectAddress, deliveryTarget, followingLive, setFollowCurrent, liveStatus, liveLocation } = useAddresses();
+  // The delivery address is confirmed here, before checkout opens.
+  const [confirmingAddress, setConfirmingAddress] = useState(false);
   const { refreshOrders, rateRestaurant, skipRestaurantRating } = useOrders();
   const [gateOrder, setGateOrder] = useState<OrderRecord | null>(null);
   const [checkingGate, setCheckingGate] = useState(false);
@@ -46,7 +54,7 @@ export default function CartScreen({ navigation }: Props) {
       setGateOrder(pending);
       return;
     }
-    navigation.navigate('Checkout');
+    setConfirmingAddress(true);
   }
 
   const cartCatIds = Array.from(new Set(Object.keys(cart.items).map((id) => getItem(id).categoryId)));
@@ -181,19 +189,46 @@ export default function CartScreen({ navigation }: Props) {
         </>
       )}
 
+      <AddressSheet
+        visible={confirmingAddress}
+        title="Confirm delivery address"
+        confirmLabel="Deliver here"
+        confirmDisabled={!deliveryTarget}
+        addresses={addresses}
+        selectedId={followingLive ? '' : selectedId}
+        onSelect={selectAddress}
+        currentLocation={{
+          subtitle: liveSubtitle(liveStatus, liveLocation?.detail),
+          selected: followingLive,
+          onSelect: () => {
+            if (liveStatus === 'denied') Linking.openSettings().catch(() => {});
+            setFollowCurrent(true);
+          },
+        }}
+        onConfirm={() => {
+          setConfirmingAddress(false);
+          navigation.navigate('Checkout');
+        }}
+        onClose={() => setConfirmingAddress(false)}
+        onAddNew={() => {
+          setConfirmingAddress(false);
+          navigation.navigate('AddAddress');
+        }}
+      />
+
       {gateOrder && (
         <RestaurantRatingSheet
           order={gateOrder}
           onSubmit={async (stars, comment) => {
             if (await rateRestaurant(gateOrder.id, stars, comment)) {
               setGateOrder(null);
-              navigation.navigate('Checkout');
+              setConfirmingAddress(true);
             }
           }}
           onSkip={async () => {
             if (await skipRestaurantRating(gateOrder.id)) {
               setGateOrder(null);
-              navigation.navigate('Checkout');
+              setConfirmingAddress(true);
             }
           }}
         />

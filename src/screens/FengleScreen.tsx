@@ -68,6 +68,14 @@ const ROWS: { Icon: () => React.JSX.Element; title: string; body: string }[] = [
 
 const RECENT_SAVINGS = 3;
 
+// What the Fengle team picks kitchens on. Restaurant names are deliberately never shown.
+const STANDARDS: [string, string][] = [
+  ['Food quality', 'Taste and freshness come first.'],
+  ['Hygiene', 'Clean preparation and careful packing.'],
+  ['Customer satisfaction', 'How happy customers are counts.'],
+  ['Service', 'Overall service standards matter too.'],
+];
+
 export default function FengleScreen({ navigation }: Props) {
   const { orders, refreshOrders } = useOrders();
   const insets = useSafeAreaInsets();
@@ -147,6 +155,20 @@ export default function FengleScreen({ navigation }: Props) {
             ))}
           </View>
 
+          <LinearGradient colors={['#2A0F63', '#4B18A6']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.picked}>
+            <Text style={styles.pickedStars}>★ ★ ★ ★ ★</Text>
+            <Text style={styles.pickedTitle}>Top Handpicked Restaurants by Fengle Team</Text>
+            <Text style={styles.pickedBody}>Our team personally selects the kitchens that cook for you.</Text>
+            <View style={styles.pickedGrid}>
+              {STANDARDS.map(([title, body]) => (
+                <View key={title} style={styles.pickedTile}>
+                  <Text style={styles.pickedTileTitle}>{title}</Text>
+                  <Text style={styles.pickedTileBody}>{body}</Text>
+                </View>
+              ))}
+            </View>
+          </LinearGradient>
+
           <Pressable onPress={() => setOpen((v) => !v)} style={styles.savings}>
             <View style={{ flex: 1 }}>
               <Text style={styles.savingsLabel}>Your total savings on Fengle</Text>
@@ -192,6 +214,14 @@ const styles = StyleSheet.create({
   iconCircle: { width: 58, height: 58, borderRadius: 29, backgroundColor: ICON_BG, alignItems: 'center', justifyContent: 'center' },
   rowTitle: { fontSize: 16.5, fontFamily: fonts.bodyExtraBold, color: HEADING },
   rowBody: { marginTop: 2, fontSize: 13.5, lineHeight: 19, fontFamily: fonts.bodyMedium, color: colors.ink },
+  picked: { marginTop: 18, padding: 18, borderRadius: 22, borderWidth: 1.5, borderColor: colors.gold },
+  pickedStars: { textAlign: 'center', fontSize: 13, color: '#F2C25B' },
+  pickedTitle: { marginTop: 6, textAlign: 'center', fontFamily: fonts.heading, fontSize: 19, lineHeight: 25, color: '#FFFFFF', letterSpacing: -0.3 },
+  pickedBody: { marginTop: 6, textAlign: 'center', fontSize: 13, lineHeight: 19, fontFamily: fonts.bodyMedium, color: '#DCCBF5' },
+  pickedGrid: { marginTop: 14, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  pickedTile: { width: '48.5%', padding: 12, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(242,194,91,0.35)' },
+  pickedTileTitle: { fontSize: 13, fontFamily: fonts.bodyExtraBold, color: '#F2C25B' },
+  pickedTileBody: { marginTop: 3, fontSize: 11.5, lineHeight: 16, fontFamily: fonts.bodyMedium, color: '#FFFFFF' },
   savings: { marginTop: 18, flexDirection: 'row', alignItems: 'center', padding: 18, paddingHorizontal: 20, borderRadius: 22, backgroundColor: '#E9DEFA' },
   savingsLabel: { fontSize: 15, fontFamily: fonts.bodyBold, color: colors.primaryMid },
   savingsValue: { marginTop: 2, fontFamily: fonts.heading, fontSize: 40, lineHeight: 46, color: '#1E1530', letterSpacing: -1 },

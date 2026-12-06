@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { CartState, CategoryId, Item, PendingAdd, SheetKind } from '../types';
 import { getCategory, getClubPartners, getItem } from '../data/catalogStore';
 import { CartQuote, isQuotable, quoteCart } from '../api/cart';
@@ -40,6 +40,8 @@ interface CartContextValue {
   /** Why the cart can't be ordered as-is (nothing nearby, pricing failed, no address); null if fine. */
   blockReason: string | null;
   refreshQuote: () => void;
+  /** Re-prices without any loading state, for screens that keep checking whether the kitchen can still take the order. */
+  requoteQuietly: () => void;
 
   /** The coupon code currently applied to this cart, if any. */
   couponCode: string | null;
@@ -268,6 +270,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const refreshQuote = useCallback(() => setRetryTick((t) => t + 1), []);
 
+  const requoteQuietly = useCallback(() => {
+    if (itemCount === 0 || !location || !isQuotable(cart.items) || AppState.currentState !== 'active') return;
+    const id = quoteRequestId.current;
+    quoteCart(cart.items, location, couponCode)
+      .then((q) => {
+        // A cart or address change since then has its own request on the way.
+        if (id !== quoteRequestId.current) return;
+        setQuote(q);
+        setQuoteStatus('ready');
+      })
+      .catch(() => {});
+  }, [cart.items, itemCount, location, couponCode]);
+
   const serverBill = quoteStatus === 'ready' && quote?.clubbable ? quote : null;
   const billReady = !!serverBill;
   const fee = quote?.clubbable ? quote.deliveryFee : 0;
@@ -305,7 +320,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const value: CartContextValue = {
     cart, sheet, pending, checking,
     requestAdd, incrementItem, decrementItem, qtyOf,
-    itemCount, subtotal, fee, tax, toPay, billReady, quoteStatus, blockReason, refreshQuote,
+    itemCount, subtotal, fee, tax, toPay, billReady, quoteStatus, blockReason, refreshQuote, requoteQuietly,
     couponCode, couponDiscount, couponError, couponChecking, applyCoupon, removeCoupon,
     alongsidePartners, minOrder, nudgeAmount, canCheckout,
     clearCart, confirmFinishCurrent, confirmStartNew, confirmClub, dismissSheet, replaceCart,

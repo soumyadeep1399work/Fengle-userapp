@@ -153,6 +153,8 @@ interface ApiOrderRow extends ApiOrder {
   eta_minutes?: number | null;
   picked_up_at?: string | null;
   delivered_at?: string | null;
+  preparation_started_at?: string | null;
+  ready_at?: string | null;
   category_name?: string;
   /** Rupees taken off by a coupon (the raw order column). */
   coupon_discount_amount?: string | number | null;
@@ -239,6 +241,8 @@ function mapOrder(row: ApiOrderRow, apiLines: ApiOrderLine[]): OrderRecord {
     riderPhone: row.rider?.phone ?? '',
     etaLabel: etaLabelFor(row.picked_up_at, row.eta_minutes),
     stepTimes: [createdClock, null, formatClock(row.picked_up_at), null, formatClock(row.delivered_at)],
+    preparingAt: row.preparation_started_at ?? null,
+    readyAt: row.ready_at ?? null,
   };
 }
 

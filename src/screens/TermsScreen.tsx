@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, NativeScrollEvent, NativeSyntheticEvent, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts, radii } from '../theme';
 import { acceptAgreement } from '../api/agreement';
 import { useAuth } from '../context/AuthContext';
 import PrimaryButton from '../components/PrimaryButton';
 import { TERMS_TEXT } from '../data/terms';
+import { PRIVACY_POLICY_URL } from '../data/links';
 
 export default function TermsScreen({ onAccepted }: { onAccepted: () => void }) {
   const { logout } = useAuth();
@@ -67,8 +68,11 @@ export default function TermsScreen({ onAccepted }: { onAccepted: () => void }) 
         style={[styles.checkboxRow, !scrolledToEnd && styles.checkboxRowDisabled]}
       >
         <View style={[styles.checkbox, checked && styles.checkboxOn]}>{checked && <Text style={styles.checkboxTick}>✓</Text>}</View>
-        <Text style={styles.checkboxLabel}>I have read and agree to the terms & conditions.</Text>
+        <Text style={styles.checkboxLabel}>I have read and agree to the terms & conditions and the Privacy Policy.</Text>
       </Pressable>
+      <Text style={styles.privacyLink} onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => {})}>
+        Read the Privacy Policy
+      </Text>
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 
@@ -94,6 +98,7 @@ const styles = StyleSheet.create({
   checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   checkboxTick: { fontSize: 13, fontFamily: fonts.bodyExtraBold, color: colors.surfaceCream },
   checkboxLabel: { flex: 1, fontSize: 13, lineHeight: 19, fontFamily: fonts.bodyBold, color: colors.ink },
+  privacyLink: { marginTop: 8, marginLeft: 32, fontSize: 12.5, fontFamily: fonts.bodyBold, color: colors.primaryMid, textDecorationLine: 'underline' },
   error: { marginTop: 10, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.bodyBold, color: colors.conflictRed },
   cta: { marginTop: 16 },
   logout: { marginTop: 14, marginBottom: 10, textAlign: 'center', fontSize: 12.5, fontFamily: fonts.bodyBold, color: colors.mutedLight },

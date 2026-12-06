@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -7,19 +7,39 @@ import { colors, fonts, radii } from '../theme';
 import { COD_PAY_LABEL, displayOrderId, useOrders, summaryLinesFor } from '../context/OrdersContext';
 import { formatMoney } from '../utils/money';
 import { fetchOrderStatus } from '../api/orders';
+import { OrderRecord } from '../types';
+import { formatClock } from '../utils/time';
+import { cancelMessageFor } from '../utils/cancelMessage';
 import { serverNow } from '../api/client';
 import { BackChevronIcon, BellIcon, PhoneIcon, StarIcon } from '../components/Icons';
 import { usePullRefresh } from '../utils/usePullRefresh';
+import { useOrderTracking } from '../utils/useOrderTracking';
+import LiveTrackingView from '../components/tracking/LiveTrackingView';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OrderStatus'>;
 
-const STEP_LABELS: [string, string][] = [
-  ['Order placed', 'We have your order'],
-  ['Accepted', 'Your food is being cooked.'],
-  ['Picked up', 'Out of the kitchen, on a bike.'],
-  ['On the way', 'Close now — keep your phone handy.'],
-  ['Delivered', 'Hope it was good.'],
-];
+interface Step {
+  label: string;
+  sub: string;
+  done: boolean;
+  time: string | null;
+}
+
+/** The stages the customer follows. The two kitchen stages tick when the kitchen taps them, or at pickup if it didn't. */
+function stepsFor(order: OrderRecord): Step[] {
+  const at = order.statusStep;
+  const pickedUp = at >= 2;
+  return [
+    { label: 'Order placed', sub: 'We have your order', done: true, time: order.stepTimes[0] },
+    { label: 'Order confirmed', sub: 'The kitchen accepted your order.', done: at >= 1, time: null },
+    { label: 'Delivery partner assigned', sub: 'Someone is set to collect it.', done: pickedUp || (at >= 1 && !!order.riderPhone), time: null },
+    { label: 'Preparing your food', sub: 'Your food is being cooked.', done: pickedUp || !!order.preparingAt || !!order.readyAt, time: formatClock(order.preparingAt) },
+    { label: 'Ready for pickup', sub: 'Packed and waiting to be collected.', done: pickedUp || !!order.readyAt, time: formatClock(order.readyAt) },
+    { label: 'Picked up', sub: 'Out of the kitchen, on a bike.', done: pickedUp, time: order.stepTimes[2] },
+    { label: 'Reaching your location', sub: 'Close now — keep your phone handy.', done: at >= 3, time: null },
+    { label: 'Delivered', sub: 'Hope it was good.', done: at >= 4, time: order.stepTimes[4] },
+  ];
+}
 
 export default function OrderStatusScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
@@ -76,7 +96,18 @@ export default function OrderStatusScreen({ navigation, route }: Props) {
     };
   }, [finished, orderId, applyServerStatus, loadOrder]);
 
+  // "Preparing" and "Ready for pickup" don't change the order's status, so re-read the order while it is in the kitchen.
+  const inKitchen = !finished && order?.statusStep === 1;
+  useEffect(() => {
+    if (!inKitchen) return;
+    const timer = setInterval(() => loadOrder(orderId), 10000);
+    return () => clearInterval(timer);
+  }, [inKitchen, orderId, loadOrder]);
+
   const refresh = usePullRefresh(() => loadOrder(orderId));
+
+  // While the order is under way the map takes over the screen; without live data the plain page below is used.
+  const tracking = useOrderTracking(orderId, !!order && !finished);
 
   if (!order) return null;
 
@@ -90,7 +121,7 @@ export default function OrderStatusScreen({ navigation, route }: Props) {
   const secondsLeft = order.cancellableUntil ? Math.max(0, Math.ceil((order.cancellableUntil - now) / 1000)) : 0;
 
   function handleCancel() {
-    Alert.alert('Cancel order', 'This order will be cancelled and any payment refunded to your original method.', [
+    Alert.alert('Cancel order', cancelMessageFor(order!), [
       { text: 'Keep order', style: 'cancel' },
       { text: 'Cancel order', style: 'destructive', onPress: () => cancelOrder(orderId) },
     ]);
@@ -108,21 +139,115 @@ export default function OrderStatusScreen({ navigation, route }: Props) {
     if (pendingRestaurantRating > 0) rateRestaurant(orderId, pendingRestaurantRating, pendingRestaurantComment);
   }
 
+  // Parts shared by the plain page and the pulled-up panel of the live map.
+  const codCard = showCodReminder && (
+    <View style={styles.codCard}>
+      <Text style={styles.codLabel}>Cash on delivery</Text>
+      <Text style={styles.codAmount}>Keep {formatMoney(order.total)} ready</Text>
+      <Text style={styles.codNote}>Please pay this amount in cash to your delivery partner. Exact change helps.</Text>
+    </View>
+  );
+
+  const steps = stepsFor(order);
+  const timeline = !order.cancelled && (
+    <>
+      {steps.map((step, i) => (
+        <View key={step.label} style={styles.stepRow}>
+          <View style={styles.stepMarkerCol}>
+            <View style={[styles.stepDot, { backgroundColor: step.done ? colors.primary : colors.sheetBg, borderColor: step.done ? colors.primary : colors.border }]} />
+            {i < steps.length - 1 && (
+              <View style={[styles.stepLine, { backgroundColor: steps[i + 1].done ? colors.primary : colors.borderAlt }]} />
+            )}
+          </View>
+          <View style={styles.stepTextRow}>
+            <View>
+              <Text style={[styles.stepLabel, { color: step.done ? colors.ink : colors.faint }]}>{step.label}</Text>
+              <Text style={styles.stepSub}>{step.sub}</Text>
+            </View>
+            <Text style={styles.stepTime}>{step.done ? step.time ?? '' : '–'}</Text>
+          </View>
+        </View>
+      ))}
+      <View style={styles.hintBox}>
+        <BellIcon />
+        <Text style={styles.hintText}>Every step arrives as a notification. No need to keep this open.</Text>
+      </View>
+    </>
+  );
+
+  const summaryCard = (
+    <View style={styles.summaryCard}>
+      <Text style={styles.summaryHead}>In this order</Text>
+      {summaryLines.map((ln) => (
+        <View key={ln.id} style={styles.summaryLine}>
+          <Text style={styles.summaryLineText}>{ln.qty} × {ln.name}{ln.portion ? ` (${ln.portion})` : ''}</Text>
+          {ln.priced && (
+            <Text style={styles.summaryLineValue}>
+              {ln.listLine != null && <Text style={styles.strikeValue}>₹{ln.listLine}  </Text>}
+              ₹{ln.line}
+            </Text>
+          )}
+        </View>
+      ))}
+    </View>
+  );
+
+  const helpLink = (
+    <Pressable onPress={() => navigation.navigate('SupportNew', { orderId })} style={styles.helpLink}>
+      <Text style={styles.helpLinkLabel}>Need help with this order?</Text>
+    </Pressable>
+  );
+
+  if (!finished && tracking.mode === 'live' && tracking.data) {
+    return (
+      <LiveTrackingView
+        order={order}
+        tracking={tracking.data}
+        receivedAt={tracking.receivedAt}
+        cancelSecondsLeft={canStillCancel ? secondsLeft : null}
+        onCancel={handleCancel}
+        onClose={() => navigation.goBack()}
+        onHelp={() => navigation.navigate('SupportNew', { orderId })}
+      >
+        {codCard}
+        {timeline}
+        {summaryCard}
+        {helpLink}
+      </LiveTrackingView>
+    );
+  }
+
+  const header = (
+    <View style={styles.header}>
+      <Pressable onPress={() => navigation.goBack()} hitSlop={8}><BackChevronIcon size={19} /></Pressable>
+      <View>
+        <Text style={styles.headerTitle}>Order #{displayOrderId(order.id)}</Text>
+        <Text style={styles.headerSub}>{order.catName} · placed {order.placedTime}</Text>
+      </View>
+    </View>
+  );
+
+  // A moment's wait for the first position, so the screen doesn't flash the plain page before the map.
+  if (!finished && tracking.mode === 'loading') {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        {header}
+        <ActivityIndicator style={styles.loading} color={colors.primary} />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={8}><BackChevronIcon size={19} /></Pressable>
-        <View>
-          <Text style={styles.headerTitle}>Order #{displayOrderId(order.id)}</Text>
-          <Text style={styles.headerSub}>{order.catName} · placed {order.placedTime}</Text>
-        </View>
-      </View>
+      {header}
 
       <ScrollView contentContainerStyle={styles.scroll} refreshControl={refresh}>
         {order.cancelled && (
           <View style={styles.cancelledCard}>
             <Text style={styles.cancelledTitle}>Order cancelled</Text>
-            <Text style={styles.cancelledNote}>Any amount paid will be refunded to your original payment method within 3–5 business days.</Text>
+            <Text style={styles.cancelledNote}>
+              {order.payLabel === COD_PAY_LABEL ? 'Nothing was charged for this order.' : 'Any amount you paid is added to your Fengle credits.'}
+            </Text>
           </View>
         )}
 
@@ -168,42 +293,9 @@ export default function OrderStatusScreen({ navigation, route }: Props) {
           </View>
         )}
 
-        {showCodReminder && (
-          <View style={styles.codCard}>
-            <Text style={styles.codLabel}>Cash on delivery</Text>
-            <Text style={styles.codAmount}>Keep {formatMoney(order.total)} ready</Text>
-            <Text style={styles.codNote}>Please pay this amount in cash to your delivery partner. Exact change helps.</Text>
-          </View>
-        )}
+        {codCard}
 
-        {!order.cancelled && STEP_LABELS.map(([label, sub], i) => {
-          const done = i <= stepIdx;
-          const lineDone = i < stepIdx;
-          return (
-            <View key={label} style={styles.stepRow}>
-              <View style={styles.stepMarkerCol}>
-                <View style={[styles.stepDot, { backgroundColor: done ? colors.primary : colors.sheetBg, borderColor: done ? colors.primary : colors.border }]} />
-                {i < STEP_LABELS.length - 1 && (
-                  <View style={[styles.stepLine, { backgroundColor: lineDone ? colors.primary : colors.borderAlt }]} />
-                )}
-              </View>
-              <View style={styles.stepTextRow}>
-                <View>
-                  <Text style={[styles.stepLabel, { color: done ? colors.ink : colors.faint }]}>{label}</Text>
-                  <Text style={styles.stepSub}>{sub}</Text>
-                </View>
-                <Text style={styles.stepTime}>{done ? order.stepTimes[i] ?? '' : '–'}</Text>
-              </View>
-            </View>
-          );
-        })}
-
-        {!order.cancelled && (
-          <View style={styles.hintBox}>
-            <BellIcon />
-            <Text style={styles.hintText}>Every step arrives as a notification. No need to keep this open.</Text>
-          </View>
-        )}
+        {timeline}
 
         {showRatings && (
           <View style={styles.ratingCard}>
@@ -295,24 +387,9 @@ export default function OrderStatusScreen({ navigation, route }: Props) {
           </View>
         )}
 
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryHead}>In this order</Text>
-          {summaryLines.map((ln) => (
-            <View key={ln.id} style={styles.summaryLine}>
-              <Text style={styles.summaryLineText}>{ln.qty} × {ln.name}{ln.portion ? ` (${ln.portion})` : ''}</Text>
-              {ln.priced && (
-                <Text style={styles.summaryLineValue}>
-                  {ln.listLine != null && <Text style={styles.strikeValue}>₹{ln.listLine}  </Text>}
-                  ₹{ln.line}
-                </Text>
-              )}
-            </View>
-          ))}
-        </View>
+        {summaryCard}
 
-        <Pressable onPress={() => navigation.navigate('SupportNew', { orderId })} style={styles.helpLink}>
-          <Text style={styles.helpLinkLabel}>Need help with this order?</Text>
-        </Pressable>
+        {helpLink}
       </ScrollView>
 
     </SafeAreaView>
@@ -325,6 +402,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontFamily: fonts.heading, fontSize: 18, color: colors.ink },
   headerSub: { marginTop: 1, fontSize: 11.5, color: colors.mutedLight },
   scroll: { padding: 20 },
+  loading: { marginTop: 60 },
   cancelledCard: { borderRadius: radii.lg, backgroundColor: colors.greyChipBg, padding: 16, marginBottom: 16 },
   cancelledTitle: { fontFamily: fonts.heading, fontSize: 16, color: colors.nonVeg, letterSpacing: -0.3 },
   cancelledNote: { marginTop: 6, fontSize: 12, lineHeight: 18, color: colors.bodyMuted },

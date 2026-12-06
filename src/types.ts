@@ -130,6 +130,9 @@ export interface OrderRecord {
   etaLabel: string | null;
   /** Clock time per tracker step (placed, accepted, picked up, on the way, delivered); null where the backend has no timestamp. */
   stepTimes: (string | null)[];
+  /** The kitchen's "Start preparing" and "Mark ready" taps (raw server times); null or absent until tapped. */
+  preparingAt?: string | null;
+  readyAt?: string | null;
 }
 
 export interface Address {

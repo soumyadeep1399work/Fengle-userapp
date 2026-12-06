@@ -8,6 +8,7 @@ import { COD_PAY_LABEL, displayOrderId, useOrders } from '../context/OrdersConte
 import { formatMoney } from '../utils/money';
 import { serverNow } from '../api/client';
 import { CheckIcon } from '../components/Icons';
+import { cancelMessageFor } from '../utils/cancelMessage';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OrderConfirmed'>;
 
@@ -31,7 +32,7 @@ export default function OrderConfirmedScreen({ navigation, route }: Props) {
   const secondsLeft = order.cancellableUntil ? Math.max(0, Math.ceil((order.cancellableUntil - now) / 1000)) : 0;
 
   function handleCancel() {
-    Alert.alert('Cancel order', 'This order will be cancelled and any payment refunded to your original method.', [
+    Alert.alert('Cancel order', cancelMessageFor(order!), [
       { text: 'Keep order', style: 'cancel' },
       {
         text: 'Cancel order',

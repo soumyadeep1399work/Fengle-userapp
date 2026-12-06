@@ -27,6 +27,26 @@ interface CatalogContextValue {
 const CatalogContext = createContext<CatalogContextValue | undefined>(undefined);
 
 const POPULAR_MAX = 10;
+const PREVIEW_CATEGORIES = 4;
+
+/**
+ * Dishes for Home when nothing can be ordered (every kitchen offline or closed): a few from each of the first menus,
+ * all marked unavailable, so the page isn't bare.
+ */
+async function menuPreview(categories: Category[], coords: Coords): Promise<Item[]> {
+  const menus = await Promise.all(
+    categories.slice(0, PREVIEW_CATEGORIES).map((c) =>
+      fetchCategoryDetail(c.id, coords)
+        .then((d) => d.sections.flatMap((s) => s.items))
+        .catch((): Item[] => [])
+    )
+  );
+  const out: Item[] = [];
+  for (let i = 0; out.length < POPULAR_MAX && menus.some((m) => i < m.length); i++) {
+    for (const menu of menus) if (menu[i] && out.length < POPULAR_MAX) out.push({ ...menu[i], available: false });
+  }
+  return out;
+}
 
 /**
  * Thrown when a location-based read is attempted without a delivery location.
@@ -128,7 +148,8 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let cancelled = false;
-    fetchPopularItems(location, POPULAR_MAX)
+    const anythingOrderable = categories.some((c) => c.available);
+    (anythingOrderable ? fetchPopularItems(location, POPULAR_MAX) : menuPreview(categories, location))
       .then((found) => {
         if (cancelled) return;
         registerItems(found);

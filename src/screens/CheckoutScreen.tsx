@@ -21,6 +21,7 @@ import { PaymentMethodOption, fetchPaymentMethods } from '../api/payments';
 import { BackChevronIcon } from '../components/Icons';
 import AddressSheet from '../components/AddressSheet';
 import PrimaryButton from '../components/PrimaryButton';
+import { useQuoteWatch } from '../utils/useQuoteWatch';
 import RazorpayCheckoutModal, { RazorpayResult } from '../components/RazorpayCheckoutModal';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Checkout'>;
@@ -40,7 +41,9 @@ export default function CheckoutScreen({ navigation }: Props) {
   const {
     cart, subtotal, fee, tax, toPay, billReady, clearCart,
     couponCode, couponDiscount, couponError, couponChecking, applyCoupon, removeCoupon,
+    canCheckout, blockReason, requoteQuietly,
   } = useCart();
+  useQuoteWatch(requoteQuietly);
   const { addPlacedOrder } = useOrders();
   const {
     addresses, selectedId, selectAddress, deliveryTarget, followingLive, setFollowCurrent, liveStatus, liveLocation, setLocationFrozen,
@@ -122,7 +125,7 @@ export default function CheckoutScreen({ navigation }: Props) {
   // Fengle credits pays the whole bill or nothing, so it can't be chosen when short.
   const isSelectable = (m: PaymentMethodOption) => m.enabled && !(m.id === 'wallet' && (m.balance ?? 0) < toPay);
   const chosen = methods.find((m) => m.id === pay && isSelectable(m)) ?? methods.find(isSelectable) ?? null;
-  const canPay = !!address && billReady && !!chosen && !placing && detailsOk;
+  const canPay = !!address && canCheckout && !!chosen && !placing && detailsOk;
 
   // Confirms an online payment. With no Razorpay keys the backend accepts a
   // dummy confirmation; with real keys, Razorpay Checkout opens in a WebView
@@ -405,6 +408,7 @@ export default function CheckoutScreen({ navigation }: Props) {
       </ScrollView>
 
       <View style={styles.footer}>
+        {!!blockReason && <Text style={styles.blockText}>{blockReason}</Text>}
         <Pressable onPress={handlePay} disabled={!canPay} style={[styles.payBtn, !canPay && { opacity: 0.4 }]}>
           <Text style={styles.payBtnLabel}>{payButtonLabel}</Text>
         </Pressable>
@@ -495,6 +499,7 @@ const styles = StyleSheet.create({
   savingLine: { marginTop: 8, fontSize: 12.5, fontFamily: fonts.bodyExtraBold, color: colors.veg, textAlign: 'right' },
   toPayLabel: { fontSize: 15, fontFamily: fonts.bodyExtraBold, color: colors.ink },
   footer: { padding: 14, paddingHorizontal: 18, borderTopWidth: 1, borderTopColor: colors.borderAlt },
+  blockText: { marginBottom: 10, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.bodyBold, color: colors.conflictRed },
   payBtn: { height: 50, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   payBtnLabel: { fontSize: 14.5, fontFamily: fonts.bodyExtraBold, color: colors.surfaceCream },
 });
