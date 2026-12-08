@@ -42,7 +42,9 @@ Notifications.addPushTokenListener(({ data }) => {
 // Tapping a coupon push (data: { type: 'coupon' }) opens the Coupons screen
 // directly instead of just Home, wherever the app happened to be.
 Notifications.addNotificationResponseReceivedListener((response) => {
-  const data = response.notification.request.content.data as { type?: string; ticket_id?: number | string } | undefined;
+  const data = response.notification.request.content.data as
+    | { type?: string; kind?: string; ticket_id?: number | string; orderId?: number | string; order_id?: number | string }
+    | undefined;
   if (data?.type === 'coupon' && navigationRef.isReady()) {
     navigationRef.navigate('Coupons');
   }
@@ -50,6 +52,13 @@ Notifications.addNotificationResponseReceivedListener((response) => {
   if (data?.type === 'support' && navigationRef.isReady()) {
     if (data.ticket_id != null) navigationRef.navigate('SupportTicket', { ticketId: String(data.ticket_id) });
     else navigationRef.navigate('Support');
+  }
+  // A refund-to-UPI/card update opens that order, where the refund card shows its state.
+  const refundOrderId = data?.orderId ?? data?.order_id;
+  // The server sends type 'refund' with kind 'refund_to_source'; the bare type is accepted too.
+  const isRefund = data?.type === 'refund' || data?.type === 'refund_to_source' || data?.kind === 'refund_to_source';
+  if (isRefund && refundOrderId != null && navigationRef.isReady()) {
+    navigationRef.navigate('OrderStatus', { orderId: String(refundOrderId) });
   }
 });
 

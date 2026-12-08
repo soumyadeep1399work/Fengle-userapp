@@ -181,6 +181,7 @@ export function OrdersProvider({ children }: { children: React.ReactNode }) {
         deliveryOtp: order.delivery_otp ?? null,
         cancelled: false,
         refunded: false,
+        sourceRefunds: [],
         riderRating: null,
         riderRatingComment: null,
         restaurantRating: null,

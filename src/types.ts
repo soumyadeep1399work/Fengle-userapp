@@ -79,6 +79,18 @@ export interface OrderLine {
   listPrice: number | null;
 }
 
+/** Money sent back to the original UPI/card. Fengle credits of the same amount were taken back when it started. */
+export interface SourceRefund {
+  id: string;
+  amount: number;
+  /** 'failed' means the credits were put back automatically. */
+  status: 'initiated' | 'processed' | 'failed';
+  createdAt: string;
+  processedAt: string | null;
+  /** Razorpay's refund id, for the customer's bank if they ask. */
+  reference: string | null;
+}
+
 export interface OrderRecord {
   id: string;
   catId: CategoryId | null;
@@ -105,6 +117,8 @@ export interface OrderRecord {
   cancelled: boolean;
   /** True once a cancelled/failed order's payment has been refunded. */
   refunded: boolean;
+  /** Refunds a super admin sent back to the UPI/card used for this order (after a support request), oldest first. */
+  sourceRefunds: SourceRefund[];
   riderRating: number | null;
   /** Free-text collected only when riderRating is 1-2, so a bad rating always
    * comes with a reason. */

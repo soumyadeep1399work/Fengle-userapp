@@ -20,6 +20,10 @@ function labelFor(row: ApiLedgerRow): string {
       return 'Refund';
     case 'order_payment':
       return 'Credits used';
+    case 'refund_to_source':
+      return 'Sent to your UPI / card';
+    case 'refund_to_source_reversed':
+      return 'Refund returned to credits';
     case 'manual_adjustment':
       return row.entry_type === 'credit' ? 'Credits added' : 'Adjustment';
     default:

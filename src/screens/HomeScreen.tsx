@@ -1,5 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import ItemDetailSheet from '../components/ItemDetailSheet';
+import { Item } from '../types';
+import { ActivityIndicator, Animated, AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from '@react-navigation/native';
@@ -15,8 +18,10 @@ import { initialsOf, useProfile } from '../context/ProfileContext';
 import { PinIcon, SearchIcon, HeartIcon, StarIcon, ArrowRightIcon, NavAccountIcon } from '../components/Icons';
 import BottomNavBar, { BOTTOM_NAV_BASE_HEIGHT } from '../components/BottomNavBar';
 import FloatingCartBar from '../components/FloatingCartBar';
+import ActiveOrderBar from '../components/ActiveOrderBar';
 import BrandFooter from '../components/BrandFooter';
-import HomeBanner from '../components/HomeBanner';
+import HomeHero from '../components/HomeHero';
+import { fetchHomeBanners, HomeBanner } from '../api/banners';
 import CategoryImage from '../components/CategoryImage';
 import PriceTag from '../components/PriceTag';
 import { ClubbingCard, ClubbingSheet, useClubCombos } from '../components/ClubbingInfo';
@@ -41,7 +46,9 @@ function greeting(): string {
 }
 
 export default function HomeScreen({ navigation }: Props) {
-  const { itemCount, subtotal, requestAdd } = useCart();
+  const { cart, itemCount, subtotal, requestAdd, incrementItem, decrementItem } = useCart();
+  const [openItem, setOpenItem] = useState<Item | null>(null);
+  const closeItem = useCallback(() => setOpenItem(null), []);
   const { vegOnly, toggleVeg } = usePreferences();
   const { deliveryTarget, addresses, loaded, loadFailed, refreshAddresses } = useAddresses();
   const { profile, refreshProfile } = useProfile();
@@ -75,7 +82,7 @@ export default function HomeScreen({ navigation }: Props) {
       : noAddress
         ? 'Add delivery address'
         : 'Loading…';
-  const { categories, categoriesStatus, reloadCategories, refreshCategoriesQuietly, popularPicks } = useCatalog();
+  const { categories, categoriesStatus, reloadCategories, refreshCategoriesQuietly, popularPicks, fetchCategory } = useCatalog();
 
   // Which categories can be ordered right now changes as kitchens go on and offline, so keep it fresh while Home is open.
   const homeFocused = useIsFocused();
@@ -90,7 +97,43 @@ export default function HomeScreen({ navigation }: Props) {
       sub.remove();
     };
   }, [homeFocused, refreshCategoriesQuietly]);
-  const refresh = usePullRefresh(() => Promise.all([reloadCategories(), refreshAddresses(), refreshProfile(), refreshFavorites()]));
+  // The admin's animated banner behind the address and search bar. Read whenever Home comes into view (cheap, cached a minute);
+  // when nothing is live the top of Home is the plain header.
+  const [banners, setBanners] = useState<HomeBanner[]>([]);
+  const loadBanners = useCallback(() => fetchHomeBanners().then(setBanners), []);
+  useEffect(() => {
+    if (homeFocused) loadBanners();
+  }, [homeFocused, loadBanners]);
+  const hero = banners.length > 0;
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const [overlayHeight, setOverlayHeight] = useState(126);
+  const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false });
+
+  async function openBanner(banner: HomeBanner) {
+    const action = banner.action;
+    if (action.type === 'offers') navigation.navigate('Coupons');
+    else if (action.type === 'category') navigation.navigate('Category', { categoryId: action.categoryId });
+    else if (action.type === 'item' && !action.categoryId) {
+      // Older server answer without the dish's category: only dishes already on Home can be opened.
+      const known = popularPicks.find((p) => p.item.id === action.itemId)?.item;
+      if (known) setOpenItem(known);
+    } else if (action.type === 'item' && action.categoryId) {
+      // Opens the dish's sheet right here when it can be found in its category; otherwise the category itself.
+      const categoryId = action.categoryId;
+      try {
+        const { sections } = await fetchCategory(categoryId);
+        const found = sections.flatMap((s) => s.items).find((i) => i.id === action.itemId);
+        if (found) setOpenItem(found);
+        else navigation.navigate('Category', { categoryId });
+      } catch {
+        navigation.navigate('Category', { categoryId });
+      }
+    }
+  }
+
+  const refresh = usePullRefresh(() =>
+    Promise.all([reloadCategories(), refreshAddresses(), refreshProfile(), refreshFavorites(), loadBanners()]),
+  );
   const popular = popularPicks.filter((p) => !vegOnly || p.item.veg);
   // The banner and the clubbing card only point at categories that can be ordered right now.
   const orderable = categories.filter((c) => c.available);
@@ -98,46 +141,72 @@ export default function HomeScreen({ navigation }: Props) {
   const clubCombos = useClubCombos(orderable);
   const [clubSheetOpen, setClubSheetOpen] = useState(false);
 
+  // The address row and search bar: on the banner (white text) when one is live, otherwise in the plain header.
+  const topBlock = (onBanner: boolean) => (
+    <>
+      <View style={styles.headerTop}>
+        <Pressable onPress={handleDeliverToPress} style={styles.deliverTo}>
+          <View style={[styles.pinCircle, onBanner && styles.pinCircleOnBanner]}>
+            <PinIcon />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.deliverLabel, onBanner && styles.onBannerSoft]} numberOfLines={1}>{deliverLabel}</Text>
+            <View style={styles.deliverValueRow}>
+              <Text style={[styles.deliverValue, onBanner && styles.onBannerText]} numberOfLines={1} ellipsizeMode="tail">{deliverValue}</Text>
+              <Text style={[styles.chevronDown, onBanner && styles.onBannerText]}>⌄</Text>
+            </View>
+          </View>
+        </Pressable>
+        <Pressable onPress={() => navigation.navigate('Account')} style={styles.avatar}>
+          {profile?.name ? (
+            <Text style={styles.avatarLabel}>{initialsOf(profile.name)}</Text>
+          ) : (
+            <NavAccountIcon size={18} color={colors.surfaceCream2} />
+          )}
+        </Pressable>
+      </View>
+
+      <View style={styles.searchRow}>
+        <Pressable onPress={() => navigation.navigate('Search')} style={styles.searchBar}>
+          <SearchIcon />
+          <Text style={styles.searchPlaceholder} numberOfLines={1}>Search dishes — dosa, ilish, biryani</Text>
+        </Pressable>
+        <Pressable onPress={toggleVeg} style={[styles.vegChip, vegOnly && styles.vegChipOn]}>
+          <View style={[styles.vegBox, vegOnly && styles.vegBoxOn]} />
+          <Text style={styles.vegLabel}>Veg</Text>
+        </Pressable>
+      </View>
+    </>
+  );
+
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
-        <View style={styles.headerTop}>
-          <Pressable onPress={handleDeliverToPress} style={styles.deliverTo}>
-            <View style={styles.pinCircle}>
-              <PinIcon />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.deliverLabel} numberOfLines={1}>{deliverLabel}</Text>
-              <View style={styles.deliverValueRow}>
-                <Text style={styles.deliverValue} numberOfLines={1} ellipsizeMode="tail">{deliverValue}</Text>
-                <Text style={styles.chevronDown}>⌄</Text>
-              </View>
-            </View>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate('Account')} style={styles.avatar}>
-            {profile?.name ? (
-              <Text style={styles.avatarLabel}>{initialsOf(profile.name)}</Text>
-            ) : (
-              <NavAccountIcon size={18} color={colors.surfaceCream2} />
-            )}
-          </Pressable>
-        </View>
+    <SafeAreaView style={styles.safe} edges={hero ? [] : ['top']}>
+      {hero && homeFocused && <StatusBar style="light" />}
+      {hero && (
+        <HomeHero
+          banners={banners}
+          scrollY={scrollY}
+          topInset={insets.top}
+          overlayHeight={overlayHeight}
+          active={homeFocused}
+          onPressBanner={openBanner}
+        >
+          <View style={styles.heroOverlay} onLayout={(e) => setOverlayHeight(Math.ceil(e.nativeEvent.layout.height))}>
+            {topBlock(true)}
+          </View>
+        </HomeHero>
+      )}
+      <View style={[styles.header, hero && styles.headerUnderHero]}>
+        {!hero && (
+          <>
+            {topBlock(false)}
 
-        <View style={styles.searchRow}>
-          <Pressable onPress={() => navigation.navigate('Search')} style={styles.searchBar}>
-            <SearchIcon />
-            <Text style={styles.searchPlaceholder} numberOfLines={1}>Search dishes — dosa, ilish, biryani</Text>
-          </Pressable>
-          <Pressable onPress={toggleVeg} style={[styles.vegChip, vegOnly && styles.vegChipOn]}>
-            <View style={[styles.vegBox, vegOnly && styles.vegBoxOn]} />
-            <Text style={styles.vegLabel}>Veg</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.greetWrap}>
-          <Text style={styles.greetSmall}>{greeting()}{firstName ? `, ${firstName}` : ''}</Text>
-          <Text style={styles.greetBig}>What are you craving?</Text>
-        </View>
+            <View style={styles.greetWrap}>
+              <Text style={styles.greetSmall}>{greeting()}{firstName ? `, ${firstName}` : ''}</Text>
+              <Text style={styles.greetBig}>What are you craving?</Text>
+            </View>
+          </>
+        )}
 
         {/* Categories stay in place; only what is below them scrolls. */}
         {categories.length > 0 && (
@@ -158,19 +227,19 @@ export default function HomeScreen({ navigation }: Props) {
         )}
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} style={{ flex: 1 }} refreshControl={refresh}>
+      <Animated.ScrollView
+        contentContainerStyle={styles.scroll}
+        style={{ flex: 1 }}
+        refreshControl={refresh}
+        onScroll={hero ? onScroll : undefined}
+        scrollEventThrottle={16}
+      >
         {noAddress && (
           <Pressable onPress={() => navigation.navigate('AddAddress', { firstTime: true })} style={styles.noAddrCard}>
             <Text style={styles.noAddrTitle}>Add your delivery address</Text>
             <Text style={styles.noAddrBody}>We’ll show the kitchens that can reach you.</Text>
           </Pressable>
         )}
-
-        <HomeBanner
-          categories={orderable}
-          onOpenCategory={(id) => navigation.navigate('Category', { categoryId: id })}
-          onOpenCoupons={() => navigation.navigate('Coupons')}
-        />
 
         {categoriesStatus === 'loading' && categories.length === 0 && (
           <ActivityIndicator style={styles.catalogLoader} color={colors.primary} />
@@ -201,7 +270,7 @@ export default function HomeScreen({ navigation }: Props) {
               {popular.map((p) => {
                 const item = p.item;
                 return (
-                  <View key={item.id} style={[styles.pickRow, !item.available && styles.pickRowDown]}>
+                  <Pressable key={item.id} onPress={() => setOpenItem(item)} style={[styles.pickRow, !item.available && styles.pickRowDown]}>
                     <View style={styles.pickImageWrap}>
                       {item.imageUrl ? (
                         <Image source={imageSource(item.imageUrl, 300)} style={StyleSheet.absoluteFill as any} />
@@ -237,7 +306,7 @@ export default function HomeScreen({ navigation }: Props) {
                         )}
                       </View>
                     </View>
-                  </View>
+                  </Pressable>
                 );
               })}
             </View>
@@ -247,9 +316,11 @@ export default function HomeScreen({ navigation }: Props) {
         <ClubbingCard combos={clubCombos} onPress={() => setClubSheetOpen(true)} />
 
         <BrandFooter />
-      </ScrollView>
+      </Animated.ScrollView>
 
       <FloatingCartBar itemCount={itemCount} subtotal={subtotal} bottom={BOTTOM_NAV_BASE_HEIGHT + insets.bottom + 16} />
+      {/* Sits just above the cart pill when there is one, otherwise in its place. */}
+      <ActiveOrderBar bottom={BOTTOM_NAV_BASE_HEIGHT + insets.bottom + 16 + (itemCount > 0 ? 56 + 10 : 0)} />
 
       <ClubbingSheet
         visible={clubSheetOpen}
@@ -259,6 +330,15 @@ export default function HomeScreen({ navigation }: Props) {
       />
 
       <BottomNavBar active="home" />
+
+      <ItemDetailSheet
+        item={openItem}
+        qty={openItem ? cart.items[openItem.id] ?? 0 : 0}
+        onAdd={() => openItem && requestAdd(openItem)}
+        onIncrement={() => openItem && incrementItem(openItem.id)}
+        onDecrement={() => openItem && decrementItem(openItem.id)}
+        onClose={closeItem}
+      />
     </SafeAreaView>
   );
 }
@@ -266,6 +346,12 @@ export default function HomeScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.surface },
   header: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  // On the banner: the address and search block, then the categories in a plain header underneath.
+  heroOverlay: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14 },
+  headerUnderHero: { paddingTop: 0 },
+  pinCircleOnBanner: { backgroundColor: 'rgba(255,255,255,0.9)' },
+  onBannerText: { color: '#FFF' },
+  onBannerSoft: { color: 'rgba(255,255,255,0.82)' },
   headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   deliverTo: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1, minWidth: 0, marginRight: 14 },
   pinCircle: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
@@ -286,7 +372,8 @@ const styles = StyleSheet.create({
   greetWrap: { marginTop: 16 },
   greetSmall: { fontSize: 12.5, color: colors.mutedLight },
   greetBig: { marginTop: 2, fontFamily: fonts.heading, fontSize: 24, color: colors.ink, letterSpacing: -0.8 },
-  scroll: { paddingHorizontal: 20, paddingTop: 12 },
+  // Room at the end so the last cards scroll clear of the order bar and cart pill.
+  scroll: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 150 },
   noAddrCard: { marginBottom: 16, padding: 16, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.primaryMid, backgroundColor: colors.primaryTint },
   noAddrTitle: { fontSize: 14.5, fontFamily: fonts.bodyExtraBold, color: colors.primaryMid },
   noAddrBody: { marginTop: 3, fontSize: 12.5, color: colors.bodyMuted },

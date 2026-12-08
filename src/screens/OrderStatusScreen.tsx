@@ -15,6 +15,7 @@ import { BackChevronIcon, BellIcon, PhoneIcon, StarIcon } from '../components/Ic
 import { usePullRefresh } from '../utils/usePullRefresh';
 import { useOrderTracking } from '../utils/useOrderTracking';
 import LiveTrackingView from '../components/tracking/LiveTrackingView';
+import SourceRefundCard from '../components/SourceRefundCard';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OrderStatus'>;
 
@@ -250,6 +251,8 @@ export default function OrderStatusScreen({ navigation, route }: Props) {
             </Text>
           </View>
         )}
+
+        <SourceRefundCard refunds={order.sourceRefunds} />
 
         {canStillCancel && (
           <Pressable onPress={handleCancel} style={styles.cancelBox}>

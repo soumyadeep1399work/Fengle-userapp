@@ -16,16 +16,24 @@ interface Props {
   onAdd: () => void;
   onIncrement: () => void;
   onDecrement: () => void;
+  /** Tapping the dish (anywhere but the heart and the add buttons) opens its detail sheet. */
+  onOpen?: () => void;
 }
 
-export default function ItemRow({ item, qty, onAdd, onIncrement, onDecrement }: Props) {
+export default function ItemRow({ item, qty, onAdd, onIncrement, onDecrement, onOpen }: Props) {
   const { isFavorite, toggleFavorite } = useFavorites();
   const favorite = isFavorite(item.id);
   const [photoFailed, setPhotoFailed] = useState(false);
   // Shown in the menu but can't be ordered right now: the whole row fades and says so.
   const down = !item.available;
   return (
-    <View style={[styles.row, down && styles.rowDown]}>
+    <Pressable
+      onPress={onOpen}
+      disabled={!onOpen}
+      style={[styles.row, down && styles.rowDown]}
+      accessibilityRole={onOpen ? 'button' : undefined}
+      accessibilityHint={onOpen ? 'Shows the dish details' : undefined}
+    >
       <View style={styles.info}>
         <View style={styles.titleLine}>
           <VegDot veg={item.veg} />
@@ -80,7 +88,7 @@ export default function ItemRow({ item, qty, onAdd, onIncrement, onDecrement }: 
           </View>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 

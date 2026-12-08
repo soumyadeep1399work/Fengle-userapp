@@ -12,6 +12,8 @@ import { decodePolyline } from '../../utils/routeGeometry';
 import { ForkIcon, PhoneIcon } from '../Icons';
 import TrackingMap from './TrackingMap';
 import PickupStory, { PickupStoryMini } from './PickupStory';
+import MakingVideo from './MakingVideo';
+import { fetchMakingVideo, MakingVideo as MakingVideoSource } from '../../api/media';
 
 /** A rider position older than this is called out to the customer. */
 const STALE_AFTER_S = 45;
@@ -179,6 +181,18 @@ export default function LiveTrackingView({ order, tracking, receivedAt, cancelSe
   const afterPickup = tracking.phase === 'to_customer' || tracking.phase === 'arrived';
   const staleNote = useStaleNote(tracking, receivedAt, afterPickup);
   const [miniHidden, setMiniHidden] = useState(false);
+  // While the kitchen cooks: the admin's making-of video. Once the food is ready (and if no video is set), the drawn story plays
+  // until pickup, then the map.
+  const [making, setMaking] = useState<MakingVideoSource | null>(null);
+  const cooking = !afterPickup && !order.readyAt;
+  useEffect(() => {
+    if (!cooking) return;
+    let live = true;
+    fetchMakingVideo().then((v) => live && setMaking(v));
+    return () => {
+      live = false;
+    };
+  }, [cooking]);
   const rider = tracking.rider;
   const itemCount = order.lines.reduce((n, l) => n + l.qty, 0);
   const subline = [order.placedTime, `${itemCount ? `${itemCount} ${itemCount === 1 ? 'item' : 'items'}, ` : ''}${formatMoney(order.total)}`]
@@ -209,6 +223,8 @@ export default function LiveTrackingView({ order, tracking, receivedAt, cancelSe
             />
             {!miniHidden && <PickupStoryMini onClose={() => setMiniHidden(true)} />}
           </>
+        ) : cooking && making ? (
+          <MakingVideo video={making} label={pinLabel(tracking)} bottomPadding={peekHeight} />
         ) : (
           <PickupStory
             riderComing={tracking.phase === 'to_pickup' || tracking.phase === 'at_pickup'}

@@ -7,6 +7,7 @@ import { colors, fonts, radii, spacing } from '../theme';
 import { useProfile } from '../context/ProfileContext';
 import { BackChevronIcon } from '../components/Icons';
 import PrimaryButton from '../components/PrimaryButton';
+import { nameProblem } from './NameRequiredScreen';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EditProfile'>;
 
@@ -20,7 +21,8 @@ export default function EditProfileScreen({ navigation }: Props) {
   const [error, setError] = useState('');
 
   const emailOk = email.trim() === '' || EMAIL_RE.test(email.trim());
-  const valid = name.trim().length > 0 && emailOk;
+  const nameError = nameProblem(name);
+  const valid = !nameError && emailOk;
 
   async function handleSave() {
     setSaving(true);
@@ -59,6 +61,8 @@ export default function EditProfileScreen({ navigation }: Props) {
             autoCapitalize="words"
             style={styles.input}
           />
+
+          {!!name.trim() && !!nameError && <Text style={styles.error}>{nameError}</Text>}
 
           <Text style={styles.fieldLabel}>Email (optional)</Text>
           <TextInput

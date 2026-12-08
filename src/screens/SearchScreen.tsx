@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import ItemDetailSheet from '../components/ItemDetailSheet';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -23,6 +24,8 @@ export default function SearchScreen({ navigation }: Props) {
   const [reloadTick, setReloadTick] = useState(0);
   const [error, setError] = useState('');
   const { cart, requestAdd, incrementItem, decrementItem } = useCart();
+  const [openItem, setOpenItem] = useState<Item | null>(null);
+  const closeItem = useCallback(() => setOpenItem(null), []);
   const { vegOnly, toggleVeg } = usePreferences();
   const { search, categories } = useCatalog();
 
@@ -121,11 +124,20 @@ export default function SearchScreen({ navigation }: Props) {
                 onAdd={() => requestAdd(item)}
                 onIncrement={() => incrementItem(item.id)}
                 onDecrement={() => decrementItem(item.id)}
+                onOpen={() => setOpenItem(item)}
               />
             ))}
           </View>
         ))}
       </ScrollView>
+      <ItemDetailSheet
+        item={openItem}
+        qty={openItem ? cart.items[openItem.id] ?? 0 : 0}
+        onAdd={() => openItem && requestAdd(openItem)}
+        onIncrement={() => openItem && incrementItem(openItem.id)}
+        onDecrement={() => openItem && decrementItem(openItem.id)}
+        onClose={closeItem}
+      />
     </SafeAreaView>
   );
 }

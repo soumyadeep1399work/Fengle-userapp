@@ -21,7 +21,7 @@ import {
 import RootNavigator from './src/navigation/RootNavigator';
 import { navigationRef } from './src/navigation/navigationRef';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
-import { ProfileProvider } from './src/context/ProfileContext';
+import { ProfileProvider, useProfile } from './src/context/ProfileContext';
 import { FavoritesProvider } from './src/context/FavoritesContext';
 import { CartProvider } from './src/context/CartContext';
 import { OrdersProvider } from './src/context/OrdersContext';
@@ -32,6 +32,7 @@ import LockSheet from './src/components/LockSheet';
 import ClubSheet from './src/components/ClubSheet';
 import NoticePopup from './src/components/NoticePopup';
 import TermsScreen from './src/screens/TermsScreen';
+import NameRequiredScreen from './src/screens/NameRequiredScreen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchProfile } from './src/api/profile';
 import { AGREEMENT_VERSION } from './src/api/agreement';
@@ -106,6 +107,18 @@ function AgreementGate({ isLoggedIn, children }: { isLoggedIn: boolean; children
   return <>{children}</>;
 }
 
+/**
+ * After the terms, a logged-in customer without a name gets the name screen and nothing else (no skip). The name from the
+ * login/session answer is used until the profile arrives, so someone who has a name never sees a flash of this screen.
+ */
+function NameGate({ isLoggedIn, children }: { isLoggedIn: boolean; children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { profile } = useProfile();
+  const name = (profile ? profile.name : user?.name) ?? '';
+  if (isLoggedIn && name.trim().length < 2) return <NameRequiredScreen />;
+  return <>{children}</>;
+}
+
 function Main() {
   const [fontsLoaded, fontError] = useFonts({
     Manrope_400Regular,
@@ -136,10 +149,12 @@ function Main() {
       <StatusBar style="dark" />
       <NavigationContainer ref={navigationRef}>
         <AgreementGate isLoggedIn={isLoggedIn}>
-          <RootNavigator />
-          <LockSheet />
-          <ClubSheet />
-          {isLoggedIn && <NoticePopup />}
+          <NameGate isLoggedIn={isLoggedIn}>
+            <RootNavigator />
+            <LockSheet />
+            <ClubSheet />
+            {isLoggedIn && <NoticePopup />}
+          </NameGate>
         </AgreementGate>
       </NavigationContainer>
     </View>

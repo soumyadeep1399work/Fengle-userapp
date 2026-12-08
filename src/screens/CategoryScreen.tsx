@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ItemDetailSheet from '../components/ItemDetailSheet';
 import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -6,7 +7,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { colors, fonts } from '../theme';
-import { Category, CategorySection } from '../types';
+import { Category, CategorySection, Item } from '../types';
 import { findCategory } from '../data/catalogStore';
 import { LocationError, useCatalog } from '../context/CatalogContext';
 import { useAddresses } from '../context/AddressContext';
@@ -28,6 +29,8 @@ export default function CategoryScreen({ navigation, route }: Props) {
   const { refreshAddresses } = useAddresses();
   const { vegOnly, toggleVeg } = usePreferences();
   const { cart, requestAdd, incrementItem, decrementItem, itemCount, subtotal } = useCart();
+  const [openItem, setOpenItem] = useState<Item | null>(null);
+  const closeItem = useCallback(() => setOpenItem(null), []);
   const insets = useSafeAreaInsets();
 
   // The categories list (already loaded for Home) gives the header instantly.
@@ -188,6 +191,7 @@ export default function CategoryScreen({ navigation, route }: Props) {
                   onAdd={() => requestAdd(item)}
                   onIncrement={() => incrementItem(item.id)}
                   onDecrement={() => decrementItem(item.id)}
+                  onOpen={() => setOpenItem(item)}
                 />
               ))}
             </View>
@@ -197,6 +201,14 @@ export default function CategoryScreen({ navigation, route }: Props) {
 
 
       <FloatingCartBar itemCount={itemCount} subtotal={subtotal} bottom={insets.bottom + 20} />
+      <ItemDetailSheet
+        item={openItem}
+        qty={openItem ? cart.items[openItem.id] ?? 0 : 0}
+        onAdd={() => openItem && requestAdd(openItem)}
+        onIncrement={() => openItem && incrementItem(openItem.id)}
+        onDecrement={() => openItem && decrementItem(openItem.id)}
+        onClose={closeItem}
+      />
     </SafeAreaView>
   );
 }

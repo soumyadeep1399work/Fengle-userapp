@@ -1,7 +1,7 @@
-import { OrderLine, OrderRecord, PaymentMethod } from '../types';
+import { OrderLine, OrderRecord, PaymentMethod, SourceRefund } from '../types';
 import { Coords } from '../utils/location';
 import { formatClock, formatDay } from '../utils/time';
-import { apiFetch } from './client';
+import { ApiError, apiFetch } from './client';
 import { portionLabel } from './mappers';
 
 /** Shown as the payment label for cash on delivery (nothing has been paid yet). */
@@ -144,7 +144,35 @@ export function fetchOrderStatus(orderId: number | string) {
 
 // The list and the detail both spread the raw MySQL row, so ratings, ETA and
 // timestamps are snake_case columns in either.
+interface ApiSourceRefund {
+  id: number | string;
+  amount: number | string;
+  status: string;
+  created_at: string;
+  processed_at?: string | null;
+  reference?: string | null;
+}
+
+const SOURCE_REFUND_STATUSES: SourceRefund['status'][] = ['initiated', 'processed', 'failed'];
+
+function mapSourceRefunds(rows: ApiSourceRefund[] | null | undefined): SourceRefund[] {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r) => SOURCE_REFUND_STATUSES.includes(r.status as SourceRefund['status']) && Number(r.amount) > 0)
+    .map((r) => ({
+      id: String(r.id),
+      amount: Number(r.amount),
+      status: r.status as SourceRefund['status'],
+      createdAt: r.created_at,
+      processedAt: r.processed_at ?? null,
+      reference: r.reference ?? null,
+    }))
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
+
 interface ApiOrderRow extends ApiOrder {
+  /** Refunds to the original UPI/card, started by a super admin after a support request. */
+  source_refunds?: ApiSourceRefund[] | null;
   rider_rating?: number | null;
   rider_rating_comment?: string | null;
   restaurant_rating?: number | null;
@@ -232,6 +260,7 @@ function mapOrder(row: ApiOrderRow, apiLines: ApiOrderLine[]): OrderRecord {
     deliveryOtp: row.delivery_otp ?? null,
     cancelled: row.status === 'cancelled',
     refunded: row.payment_status === 'refunded',
+    sourceRefunds: mapSourceRefunds(row.source_refunds),
     riderRating: row.rider_rating ?? null,
     riderRatingComment: row.rider_rating_comment ?? null,
     restaurantRating: row.restaurant_rating ?? null,
@@ -250,6 +279,20 @@ function mapOrder(row: ApiOrderRow, apiLines: ApiOrderLine[]): OrderRecord {
 export async function fetchOrders(): Promise<OrderRecord[]> {
   const { orders } = await apiFetch<{ orders: (ApiOrderRow & { items?: ApiOrderLine[] })[] }>('/orders');
   return orders.map((o) => mapOrder(o, o.items ?? []));
+}
+
+/**
+ * Only the orders still running (not delivered or cancelled; unpaid online orders left out), newest first. Light enough to
+ * poll for the Home bar. Null when the server doesn't have this endpoint yet, so the caller can fall back to the full list.
+ */
+export async function fetchActiveOrders(): Promise<OrderRecord[] | null> {
+  try {
+    const { orders } = await apiFetch<{ orders: (ApiOrderRow & { items?: ApiOrderLine[] })[] }>('/orders/active', { timeoutMs: 8000 });
+    return orders.map((o) => mapOrder(o, o.items ?? []));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
 }
 
 /** One order in full: line prices, rider and ratings. */

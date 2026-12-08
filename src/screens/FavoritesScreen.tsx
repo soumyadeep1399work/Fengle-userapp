@@ -1,4 +1,6 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
+import ItemDetailSheet from '../components/ItemDetailSheet';
+import { Item } from '../types';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -18,6 +20,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Favorites'>;
 export default function FavoritesScreen({ navigation }: Props) {
   const { favorites, status, refreshFavorites } = useFavorites();
   const { cart, requestAdd, incrementItem, decrementItem, itemCount, subtotal } = useCart();
+  const [openItem, setOpenItem] = useState<Item | null>(null);
+  const closeItem = useCallback(() => setOpenItem(null), []);
   const insets = useSafeAreaInsets();
 
   // Favourites can change from another device, so reload whenever this screen opens.
@@ -60,11 +64,20 @@ export default function FavoritesScreen({ navigation }: Props) {
             onAdd={() => requestAdd(item)}
             onIncrement={() => incrementItem(item.id)}
             onDecrement={() => decrementItem(item.id)}
+            onOpen={() => setOpenItem(item)}
           />
         ))}
       </ScrollView>
 
       <FloatingCartBar itemCount={itemCount} subtotal={subtotal} bottom={insets.bottom + 20} />
+      <ItemDetailSheet
+        item={openItem}
+        qty={openItem ? cart.items[openItem.id] ?? 0 : 0}
+        onAdd={() => openItem && requestAdd(openItem)}
+        onIncrement={() => openItem && incrementItem(openItem.id)}
+        onDecrement={() => openItem && decrementItem(openItem.id)}
+        onClose={closeItem}
+      />
     </SafeAreaView>
   );
 }
