@@ -20,7 +20,16 @@ function SoundIcon({ muted }: { muted: boolean }) {
 }
 
 /** One video slide. Each has its own player (Android can't share one between views); it only plays while it is the slide in view. */
-function VideoSlide({ slide, active, muted, loop, onEnd }: { slide: MediaSlide; active: boolean; muted: boolean; loop: boolean; onEnd: () => void }) {
+function VideoSlide({ slide, active, paused, muted, loop, onEnd }: {
+  slide: MediaSlide;
+  /** This is the slide in view. */
+  active: boolean;
+  /** Held still (sheet closing, banner scrolled away, screen out of view); playback carries on from here afterwards. */
+  paused: boolean;
+  muted: boolean;
+  loop: boolean;
+  onEnd: () => void;
+}) {
   const player = useVideoPlayer({ uri: slide.url, useCaching: true }, (p) => {
     p.muted = true;
     p.audioMixingMode = 'mixWithOthers';
@@ -40,14 +49,14 @@ function VideoSlide({ slide, active, muted, loop, onEnd }: { slide: MediaSlide; 
   useEffect(() => {
     player.muted = muted;
   }, [player, muted]);
+  // Coming into view as the next slide starts it from the beginning; a pause and resume just carries on.
   useEffect(() => {
-    if (active) {
-      player.currentTime = 0;
-      player.play();
-    } else {
-      player.pause();
-    }
+    if (active) player.currentTime = 0;
   }, [player, active]);
+  useEffect(() => {
+    if (active && !paused) player.play();
+    else player.pause();
+  }, [player, active, paused]);
   useEventListener(player, 'playToEnd', () => {
     if (activeRef.current && !loopRef.current) endRef.current();
   });
@@ -137,7 +146,8 @@ export default function MediaSlideshow({ slides, height, playing, showSound = tr
               {item.kind === 'video' ? (
                 <VideoSlide
                   slide={item}
-                  active={playing && i === index}
+                  active={i === index}
+                  paused={!playing}
                   muted={muted}
                   // A lone video, or one the customer is looking at by hand, just loops.
                   loop={single || touched}

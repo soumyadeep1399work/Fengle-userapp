@@ -72,6 +72,8 @@ export async function placeOrderRequest(input: {
   building?: string;
   landmark?: string;
   instructions?: string;
+  /** Optional note for the kitchen ("no onion, less spicy"), up to 200 characters; the rider never sees it. */
+  kitchenNote?: string;
 }): Promise<PlaceOrderResult> {
   const data = await apiFetch<{
     order?: ApiOrder;
@@ -91,6 +93,7 @@ export async function placeOrderRequest(input: {
       ...(input.building ? { delivery_building: input.building } : {}),
       ...(input.landmark ? { delivery_landmark: input.landmark } : {}),
       ...(input.instructions ? { delivery_instructions: input.instructions } : {}),
+      ...(input.kitchenNote ? { special_instructions: input.kitchenNote } : {}),
     },
   });
   if (data.orders) return { message: data.message, placed: data.orders };

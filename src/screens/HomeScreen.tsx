@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ItemDetailSheet from '../components/ItemDetailSheet';
 import { Item } from '../types';
-import { ActivityIndicator, Animated, AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -20,7 +20,7 @@ import BottomNavBar, { BOTTOM_NAV_BASE_HEIGHT } from '../components/BottomNavBar
 import FloatingCartBar from '../components/FloatingCartBar';
 import ActiveOrderBar from '../components/ActiveOrderBar';
 import BrandFooter from '../components/BrandFooter';
-import HomeHero from '../components/HomeHero';
+import HomeHero, { heroSizes } from '../components/HomeHero';
 import { fetchHomeBanners, HomeBanner } from '../api/banners';
 import CategoryImage from '../components/CategoryImage';
 import PriceTag from '../components/PriceTag';
@@ -107,7 +107,13 @@ export default function HomeScreen({ navigation }: Props) {
   const hero = banners.length > 0;
   const scrollY = useRef(new Animated.Value(0)).current;
   const [overlayHeight, setOverlayHeight] = useState(126);
-  const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false });
+  const { width: screenWidth } = useWindowDimensions();
+  const { mediaHeight, range } = heroSizes(screenWidth, insets.top, overlayHeight);
+  // Banner + categories block height, measured; the list starts below it and scrolls underneath as the block slides up.
+  const [heroBlockHeight, setHeroBlockHeight] = useState(mediaHeight + 118);
+  const lift = scrollY.interpolate({ inputRange: [0, range], outputRange: [0, -range], extrapolate: 'clamp' });
+  // Natively driven: only transforms and opacity follow the scroll, nothing is re-laid out (that caused a flicker).
+  const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true });
 
   async function openBanner(banner: HomeBanner) {
     const action = banner.action;
@@ -179,59 +185,45 @@ export default function HomeScreen({ navigation }: Props) {
     </>
   );
 
+  // Categories stay in place; only what is below them scrolls.
+  const chips = categories.length > 0 && (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll}>
+      {categories.slice(0, HOME_CATEGORY_COUNT).map((c, i) => (
+        <Pressable key={c.id} onPress={() => navigation.navigate('Category', { categoryId: c.id })} style={[styles.chipItem, !c.available && styles.chipUnavailable]}>
+          <CategoryImage uri={c.img} name={c.name} tintIndex={i} imageWidth={200} letterSize={17} style={styles.chipCircle} />
+          <Text style={styles.chipLabel} numberOfLines={2}>{c.name}</Text>
+        </Pressable>
+      ))}
+      <Pressable onPress={() => navigation.navigate('AllCategories')} style={styles.chipItem}>
+        <View style={[styles.chipCircle, styles.viewAllCircle]}>
+          <ArrowRightIcon size={22} color={colors.primaryMid} />
+        </View>
+        <Text style={[styles.chipLabel, { color: colors.primaryMid }]}>View all</Text>
+      </Pressable>
+    </ScrollView>
+  );
+
   return (
     <SafeAreaView style={styles.safe} edges={hero ? [] : ['top']}>
       {hero && homeFocused && <StatusBar style="light" />}
-      {hero && (
-        <HomeHero
-          banners={banners}
-          scrollY={scrollY}
-          topInset={insets.top}
-          overlayHeight={overlayHeight}
-          active={homeFocused}
-          onPressBanner={openBanner}
-        >
-          <View style={styles.heroOverlay} onLayout={(e) => setOverlayHeight(Math.ceil(e.nativeEvent.layout.height))}>
-            {topBlock(true)}
+      {!hero && (
+        <View style={styles.header}>
+          {topBlock(false)}
+
+          <View style={styles.greetWrap}>
+            <Text style={styles.greetSmall}>{greeting()}{firstName ? `, ${firstName}` : ''}</Text>
+            <Text style={styles.greetBig}>What are you craving?</Text>
           </View>
-        </HomeHero>
+
+          {chips}
+        </View>
       )}
-      <View style={[styles.header, hero && styles.headerUnderHero]}>
-        {!hero && (
-          <>
-            {topBlock(false)}
-
-            <View style={styles.greetWrap}>
-              <Text style={styles.greetSmall}>{greeting()}{firstName ? `, ${firstName}` : ''}</Text>
-              <Text style={styles.greetBig}>What are you craving?</Text>
-            </View>
-          </>
-        )}
-
-        {/* Categories stay in place; only what is below them scrolls. */}
-        {categories.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsScroll}>
-            {categories.slice(0, HOME_CATEGORY_COUNT).map((c, i) => (
-              <Pressable key={c.id} onPress={() => navigation.navigate('Category', { categoryId: c.id })} style={[styles.chipItem, !c.available && styles.chipUnavailable]}>
-                <CategoryImage uri={c.img} name={c.name} tintIndex={i} imageWidth={200} letterSize={17} style={styles.chipCircle} />
-                <Text style={styles.chipLabel} numberOfLines={2}>{c.name}</Text>
-              </Pressable>
-            ))}
-            <Pressable onPress={() => navigation.navigate('AllCategories')} style={styles.chipItem}>
-              <View style={[styles.chipCircle, styles.viewAllCircle]}>
-                <ArrowRightIcon size={22} color={colors.primaryMid} />
-              </View>
-              <Text style={[styles.chipLabel, { color: colors.primaryMid }]}>View all</Text>
-            </Pressable>
-          </ScrollView>
-        )}
-      </View>
 
       <Animated.ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, hero && { paddingTop: heroBlockHeight + 12 }]}
         style={{ flex: 1 }}
-        refreshControl={refresh}
-        onScroll={hero ? onScroll : undefined}
+        refreshControl={hero ? React.cloneElement(refresh, { progressViewOffset: heroBlockHeight }) : refresh}
+        onScroll={onScroll}
         scrollEventThrottle={16}
       >
         {noAddress && (
@@ -318,6 +310,32 @@ export default function HomeScreen({ navigation }: Props) {
         <BrandFooter />
       </Animated.ScrollView>
 
+      {/* The banner and the categories sit over the top of the list and slide up together as it scrolls; the address and
+          search bar stay pinned (see HomeHero). Drawn after the list so it stays on top. */}
+      {hero && (
+        <Animated.View
+          style={[styles.heroBlock, { transform: [{ translateY: lift }] }]}
+          onLayout={(e) => setHeroBlockHeight(Math.ceil(e.nativeEvent.layout.height))}
+          pointerEvents="box-none"
+        >
+          <HomeHero
+            banners={banners}
+            scrollY={scrollY}
+            topInset={insets.top}
+            overlayHeight={overlayHeight}
+            mediaHeight={mediaHeight}
+            range={range}
+            active={homeFocused}
+            onPressBanner={openBanner}
+          >
+            <View style={styles.heroOverlay} onLayout={(e) => setOverlayHeight(Math.ceil(e.nativeEvent.layout.height))}>
+              {topBlock(true)}
+            </View>
+          </HomeHero>
+          <View style={[styles.header, styles.headerUnderHero]}>{chips}</View>
+        </Animated.View>
+      )}
+
       <FloatingCartBar itemCount={itemCount} subtotal={subtotal} bottom={BOTTOM_NAV_BASE_HEIGHT + insets.bottom + 16} />
       {/* Sits just above the cart pill when there is one, otherwise in its place. */}
       <ActiveOrderBar bottom={BOTTOM_NAV_BASE_HEIGHT + insets.bottom + 16 + (itemCount > 0 ? 56 + 10 : 0)} />
@@ -348,7 +366,8 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   // On the banner: the address and search block, then the categories in a plain header underneath.
   heroOverlay: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14 },
-  headerUnderHero: { paddingTop: 0 },
+  headerUnderHero: { paddingTop: 0, backgroundColor: colors.surface },
+  heroBlock: { position: 'absolute', top: 0, left: 0, right: 0 },
   pinCircleOnBanner: { backgroundColor: 'rgba(255,255,255,0.9)' },
   onBannerText: { color: '#FFF' },
   onBannerSoft: { color: 'rgba(255,255,255,0.82)' },

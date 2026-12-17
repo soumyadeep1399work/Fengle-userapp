@@ -21,10 +21,13 @@ import { PaymentMethodOption, fetchPaymentMethods } from '../api/payments';
 import { BackChevronIcon } from '../components/Icons';
 import AddressSheet from '../components/AddressSheet';
 import PrimaryButton from '../components/PrimaryButton';
+import BillCard from '../components/BillCard';
 import { useQuoteWatch } from '../utils/useQuoteWatch';
 import RazorpayCheckoutModal, { RazorpayResult } from '../components/RazorpayCheckoutModal';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Checkout'>;
+
+const KITCHEN_NOTE_MAX = 200;
 
 const METHOD_SUB: Record<PaymentMethod, string> = {
   upi: 'Any UPI app · instant',
@@ -67,6 +70,8 @@ export default function CheckoutScreen({ navigation }: Props) {
   const [building, setBuilding] = useState('');
   const [landmark, setLandmark] = useState('');
   const [instructions, setInstructions] = useState('');
+  // What the customer wants changed in the cooking. Different every order, so it always starts empty.
+  const [kitchenNote, setKitchenNote] = useState('');
   const needsExtra = !!address?.isLive;
   const { user } = useAuth();
 
@@ -202,6 +207,7 @@ export default function CheckoutScreen({ navigation }: Props) {
         building: building.trim(),
         landmark: landmark.trim(),
         instructions: instructions.trim(),
+        kitchenNote: kitchenNote.trim(),
         method,
         couponCode: couponApplied ? couponCode : undefined,
       });
@@ -303,6 +309,21 @@ export default function CheckoutScreen({ navigation }: Props) {
           {needsExtra && !detailsOk && <Text style={styles.extraHint}>Add a flat/house number or a landmark so the rider can reach you.</Text>}
         </View>
 
+        <View style={styles.noteHead}>
+          <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>Note for the kitchen (optional)</Text>
+          <Text style={styles.noteCount}>{kitchenNote.length}/{KITCHEN_NOTE_MAX}</Text>
+        </View>
+        <TextInput
+          value={kitchenNote}
+          onChangeText={setKitchenNote}
+          placeholder="No onion, less spicy"
+          placeholderTextColor={colors.faint}
+          maxLength={KITCHEN_NOTE_MAX}
+          multiline
+          textAlignVertical="top"
+          style={styles.noteInput}
+        />
+
         <View style={styles.couponRow}>
           <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>Coupon</Text>
           <Pressable onPress={() => navigation.navigate('Coupons')}>
@@ -387,24 +408,18 @@ export default function CheckoutScreen({ navigation }: Props) {
               </View>
             ))}
           </View>
-          <View style={styles.summaryDivider} />
-          <View style={{ gap: 6 }}>
-            <View style={styles.rowBetween}><Text style={styles.summaryLine}>Item total</Text><Text style={styles.summaryLine}>{formatMoney(subtotal)}</Text></View>
-            <View style={styles.rowBetween}><Text style={styles.summaryLine}>Delivery fee</Text><Text style={styles.summaryLine}>{billReady && fee === 0 ? 'Free' : formatMoney(fee)}</Text></View>
-            <View style={styles.rowBetween}><Text style={styles.summaryLine}>Taxes & charges</Text><Text style={styles.summaryLine}>{formatMoney(tax)}</Text></View>
-            {couponApplied && (
-              <View style={styles.rowBetween}>
-                <Text style={[styles.summaryLine, { color: colors.veg }]}>Coupon ({couponCode})</Text>
-                <Text style={[styles.summaryLine, { color: colors.veg }]}>−{formatMoney(couponDiscount)}</Text>
-              </View>
-            )}
-            <View style={styles.toPayDivider}>
-              <Text style={styles.toPayLabel}>To pay</Text>
-              <Text style={styles.toPayLabel}>{formatMoney(toPay)}</Text>
-            </View>
-            {totalSaving > 0 && <Text style={styles.savingLine}>You’re saving {formatMoney(totalSaving)} on this order</Text>}
-          </View>
         </View>
+
+        <BillCard
+          subtotal={subtotal}
+          fee={fee}
+          billReady={billReady}
+          tax={tax}
+          toPay={toPay}
+          coupon={couponApplied ? { code: couponCode, amount: couponDiscount } : null}
+          style={styles.billCard}
+        />
+        {totalSaving > 0 && <Text style={styles.savingLine}>You’re saving {formatMoney(totalSaving)} on this order</Text>}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -469,6 +484,9 @@ const styles = StyleSheet.create({
   extraLabel: { marginTop: 12, fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
   extraHint: { marginTop: 6, fontSize: 11.5, color: colors.conflictRed },
   extraInput: { marginTop: 8, height: 44, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.border, paddingHorizontal: 12, fontSize: 13.5, fontFamily: fonts.bodyMedium, color: colors.ink, backgroundColor: colors.white },
+  noteHead: { marginTop: 18, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  noteCount: { fontSize: 11.5, fontFamily: fonts.bodyMedium, color: colors.mutedLight },
+  noteInput: { marginTop: 8, minHeight: 64, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.border, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 13.5, fontFamily: fonts.bodyMedium, color: colors.ink, backgroundColor: colors.white },
   couponRow: { marginTop: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   couponBrowse: { fontSize: 12, fontFamily: fonts.bodyBold, color: colors.primaryMid },
   couponInputRow: { marginTop: 8, flexDirection: 'row', gap: 8 },
@@ -494,10 +512,8 @@ const styles = StyleSheet.create({
   summaryItemsCount: { fontSize: 11.5, color: colors.mutedLight },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between' },
   summaryLine: { fontSize: 13, color: colors.bodyMuted },
-  summaryDivider: { marginTop: 12, marginBottom: 10, borderTopWidth: 1, borderTopColor: colors.borderAlt },
-  toPayDivider: { marginTop: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.borderAlt, flexDirection: 'row', justifyContent: 'space-between' },
-  savingLine: { marginTop: 8, fontSize: 12.5, fontFamily: fonts.bodyExtraBold, color: colors.veg, textAlign: 'right' },
-  toPayLabel: { fontSize: 15, fontFamily: fonts.bodyExtraBold, color: colors.ink },
+  billCard: { marginTop: 14 },
+  savingLine: { marginTop: 10, fontSize: 12.5, fontFamily: fonts.bodyExtraBold, color: colors.veg, textAlign: 'right' },
   footer: { padding: 14, paddingHorizontal: 18, borderTopWidth: 1, borderTopColor: colors.borderAlt },
   blockText: { marginBottom: 10, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.bodyBold, color: colors.conflictRed },
   payBtn: { height: 50, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },

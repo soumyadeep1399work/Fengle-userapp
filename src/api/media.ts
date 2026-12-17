@@ -33,20 +33,20 @@ export async function fetchItemMedia(itemId: string): Promise<MediaSlide[]> {
   }
 }
 
-let makingVideo: Promise<MakingVideo | null> | null = null;
-
-/** The one "how your food is made" video shown while an order is being prepared. Fetched once per app run; null when none is set. */
-export function fetchMakingVideo(): Promise<MakingVideo | null> {
-  if (!makingVideo) {
-    makingVideo = apiFetch<{ video: { url?: string | null; poster_url?: string | null } | null }>('/app-media/making-video', {
-      auth: false,
-      timeoutMs: 8000,
-    })
-      .then(({ video }) => (video?.url ? { url: video.url, posterUrl: video.poster_url ?? null } : null))
-      .catch(() => {
-        makingVideo = null; // try again next time rather than remembering a network failure
-        return null;
-      });
+/**
+ * The one "how your food is made" video shown while an order is being prepared. Asked fresh every time, so a video the admin just
+ * changed shows up on the next order screen: no per-run memo, and a throwaway query value so the server's 5-minute HTTP cache can't
+ * hand back the old answer either. The video file's own address changes with every upload, so the player never replays an old file.
+ * Null when none is set or the server can't say.
+ */
+export async function fetchMakingVideo(): Promise<MakingVideo | null> {
+  try {
+    const { video } = await apiFetch<{ video: { url?: string | null; poster_url?: string | null } | null }>(
+      `/app-media/making-video?t=${Date.now()}`,
+      { auth: false, timeoutMs: 8000 },
+    );
+    return video?.url ? { url: video.url, posterUrl: video.poster_url ?? null } : null;
+  } catch {
+    return null;
   }
-  return makingVideo;
 }

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -12,10 +13,31 @@ import { cancelMessageFor } from '../utils/cancelMessage';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'OrderConfirmed'>;
 
+// A short chime when the order goes through. A placeholder until the client's own sound arrives: replace this file.
+const ORDER_PLACED_SOUND = require('../../assets/sounds/order-placed.wav');
+
 export default function OrderConfirmedScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
   const { getOrder, cancelOrder } = useOrders();
   const order = getOrder(orderId);
+
+  // Chime plus a short buzz the moment the confirmation shows. Best-effort: a sound problem must never get in the way of the screen.
+  const chime = useAudioPlayer(ORDER_PLACED_SOUND);
+  const chimed = useRef(false);
+  useEffect(() => {
+    if (chimed.current) return;
+    chimed.current = true;
+    Vibration.vibrate(150);
+    (async () => {
+      try {
+        await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers' });
+        chime.seekTo(0);
+        chime.play();
+      } catch {
+        // No sound is better than a broken confirmation.
+      }
+    })();
+  }, [chime]);
 
   // The deadline is server time, so count down against the server's clock.
   const [now, setNow] = useState(serverNow());

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { colors, fonts, radii, spacing } from '../theme';
@@ -11,6 +12,7 @@ import { findPendingRating, useOrders } from '../context/OrdersContext';
 import { OrderRecord } from '../types';
 import { BackChevronIcon, EmptyCartIcon } from '../components/Icons';
 import PrimaryButton from '../components/PrimaryButton';
+import BillCard from '../components/BillCard';
 import RestaurantRatingSheet from '../components/RestaurantRatingSheet';
 import { usePullRefresh } from '../utils/usePullRefresh';
 import { useQuoteWatch } from '../utils/useQuoteWatch';
@@ -19,6 +21,8 @@ import { useAddresses } from '../context/AddressContext';
 import { liveSubtitle } from '../utils/useLiveLocation';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Cart'>;
+
+const FENGLE_LOGO = require('../../assets/fengle-script.png');
 
 export default function CartScreen({ navigation }: Props) {
   const {
@@ -64,6 +68,7 @@ export default function CartScreen({ navigation }: Props) {
       <View style={styles.header}>
         <Pressable onPress={goBack} hitSlop={8}><BackChevronIcon size={19} /></Pressable>
         <Text style={styles.headerTitle}>Your cart</Text>
+        <Image source={FENGLE_LOGO} style={styles.headerLogo} resizeMode="contain" accessibilityIgnoresInvertColors />
       </View>
 
       {itemCount === 0 ? (
@@ -100,7 +105,10 @@ export default function CartScreen({ navigation }: Props) {
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={styles.lineName}>{item.name}</Text>
-                          <Text style={styles.linePriceEach}>{item.portion ? `${item.portion} · ` : ''}₹{item.effectivePrice} each{item.offerPrice != null ? ` (was ₹${item.price})` : ''}</Text>
+                          <Text style={styles.linePriceEach}>
+                            {item.portion ? `${item.portion} · ` : ''}₹{item.effectivePrice} each
+                            {item.offerPrice != null && <Text> (was <Text style={styles.wasPrice}>₹{item.price}</Text>)</Text>}
+                          </Text>
                         </View>
                         <View style={styles.stepper}>
                           <Text onPress={() => decrementItem(id)} style={styles.stepBtn}>−</Text>
@@ -113,6 +121,9 @@ export default function CartScreen({ navigation }: Props) {
                   })}
                   <Pressable onPress={() => navigation.navigate('Category', { categoryId: catId })} style={styles.addMore}>
                     <Text style={styles.addMoreLabel}>+ Add more {cat.name}</Text>
+                    <View style={styles.addMoreChip}>
+                      <Text style={styles.addMoreChipText}>Your cravings aren’t done yet! 😊</Text>
+                    </View>
                   </Pressable>
                 </View>
               );
@@ -153,16 +164,16 @@ export default function CartScreen({ navigation }: Props) {
               </View>
             )}
 
-            <View style={styles.billWrap}>
-              <Text style={styles.billHead}>Bill</Text>
-              <View style={{ marginTop: 8, gap: 7 }}>
-                <BillRow label="Item total" value={formatMoney(subtotal)} />
-                <BillRow label="Delivery fee" value={billReady && fee === 0 ? 'Free' : formatMoney(fee)} />
-                <BillRow label="Taxes & charges" value={formatMoney(tax)} />
-                <View style={styles.billDivider} />
-                <BillRow label="To pay" value={formatMoney(toPay)} bold />
-              </View>
-            </View>
+            <BillCard subtotal={subtotal} fee={fee} billReady={billReady} tax={tax} toPay={toPay} style={styles.billCard} />
+
+            <LinearGradient
+              colors={['#4B18A6', '#7B3FE4', '#4B18A6']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.cravingPill}
+            >
+              <Text style={styles.cravingText}>Your Craving is Just a Few Minutes Away! 😊💜</Text>
+            </LinearGradient>
           </ScrollView>
 
           <View style={styles.footer}>
@@ -172,7 +183,7 @@ export default function CartScreen({ navigation }: Props) {
             </View>
             {canCheckout ? (
               <Pressable onPress={handleCheckoutPress} style={styles.checkoutBtn}>
-                <Text style={styles.checkoutLabel}>Checkout ›</Text>
+                <Text style={styles.checkoutLabel}>Checkout →</Text>
               </Pressable>
             ) : (
               <View style={styles.checkoutBtnDisabled}>
@@ -237,19 +248,11 @@ export default function CartScreen({ navigation }: Props) {
   );
 }
 
-function BillRow({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
-  return (
-    <View style={styles.billRow}>
-      <Text style={bold ? styles.billLabelBold : styles.billLabel}>{label}</Text>
-      <Text style={bold ? styles.billValueBold : styles.billValue}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.surface },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.borderAlt },
-  headerTitle: { fontFamily: fonts.heading, fontSize: 19, color: colors.ink },
+  headerTitle: { flex: 1, fontFamily: fonts.heading, fontSize: 21, color: '#2A1650' },
+  headerLogo: { width: 92, height: 38 },
   emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 30 },
   emptyCircle: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#F0E9E5', alignItems: 'center', justifyContent: 'center' },
   emptyTitle: { fontSize: 16, fontFamily: fonts.bodyExtraBold, color: colors.ink, marginTop: 4 },
@@ -258,20 +261,22 @@ const styles = StyleSheet.create({
   clubbedTag: { marginTop: 14, marginBottom: 12, height: 34, borderRadius: 10, backgroundColor: colors.goldChipBg, alignItems: 'center', justifyContent: 'center' },
   clubbedTagLabel: { fontSize: 11.5, fontFamily: fonts.bodyExtraBold, color: colors.goldChipText, letterSpacing: 0.2 },
   groupHeadRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 2 },
-  groupName: { fontSize: 15, fontFamily: fonts.bodyExtraBold, color: colors.ink },
+  groupName: { fontSize: 19, fontFamily: fonts.bodyExtraBold, color: '#2A1650' },
   groupCount: { fontSize: 11.5, color: colors.mutedLight },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   lineMark: { width: 12, height: 12, borderRadius: 3, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   lineMarkDot: { width: 5, height: 5, borderRadius: 3 },
-  lineName: { fontSize: 14.5, fontFamily: fonts.bodyBold, color: colors.ink },
-  linePriceEach: { marginTop: 2, fontSize: 11, color: colors.mutedLight },
-  stepper: { height: 30, borderRadius: 99, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, flexDirection: 'row', alignItems: 'center' },
-  stepBtn: { width: 28, textAlign: 'center', fontSize: 16, fontFamily: fonts.bodyBold, color: colors.primary },
-  stepBtnPlus: { width: 28, textAlign: 'center', fontSize: 15, fontFamily: fonts.bodyBold, color: colors.primary },
-  stepQty: { minWidth: 16, textAlign: 'center', fontSize: 13, fontFamily: fonts.bodyExtraBold, color: colors.ink },
-  lineTotal: { width: 56, textAlign: 'right', fontSize: 14, fontFamily: fonts.bodyExtraBold, color: colors.ink },
-  addMore: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 11, paddingHorizontal: 2 },
-  addMoreLabel: { fontSize: 13, fontFamily: fonts.bodyBold, color: colors.primaryMid },
+  lineName: { fontSize: 16.5, fontFamily: fonts.bodyExtraBold, color: '#2A1650' },
+  linePriceEach: { marginTop: 3, fontSize: 12.5, fontFamily: fonts.bodyMedium, color: colors.muted },
+  stepper: { height: 36, borderRadius: 99, borderWidth: 1, borderColor: '#D9C6F3', backgroundColor: colors.white, flexDirection: 'row', alignItems: 'center' },
+  stepBtn: { width: 34, textAlign: 'center', fontSize: 19, fontFamily: fonts.bodyBold, color: colors.primary },
+  stepBtnPlus: { width: 34, textAlign: 'center', fontSize: 18, fontFamily: fonts.bodyBold, color: colors.primary },
+  stepQty: { minWidth: 18, textAlign: 'center', fontSize: 16, fontFamily: fonts.bodyExtraBold, color: '#2A1650' },
+  lineTotal: { width: 60, textAlign: 'right', fontSize: 16.5, fontFamily: fonts.bodyExtraBold, color: '#2A1650' },
+  addMore: { alignItems: 'flex-start', paddingTop: 14, paddingBottom: 4, paddingHorizontal: 2 },
+  addMoreLabel: { fontSize: 15, fontFamily: fonts.bodyExtraBold, color: colors.primaryMid },
+  addMoreChip: { marginTop: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: '#F3E9FD' },
+  addMoreChipText: { fontSize: 12, fontFamily: fonts.bodyMedium, fontStyle: 'italic', color: colors.primary },
   alongsideBox: { marginTop: 8, padding: 14, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border },
   alongsideTitle: { fontSize: 14, fontFamily: fonts.bodyExtraBold, color: colors.ink },
   alongsideBody: { marginTop: 4, fontSize: 12, lineHeight: 18, color: colors.bodyMuted },
@@ -286,19 +291,15 @@ const styles = StyleSheet.create({
   nudgeIconLabel: { fontSize: 15, fontFamily: fonts.bodyExtraBold, color: colors.goldChipText },
   nudgeTitle: { fontSize: 13.5, fontFamily: fonts.bodyExtraBold, color: colors.ink },
   nudgeBody: { marginTop: 2, fontSize: 12, lineHeight: 18, color: colors.bodyMuted },
-  billWrap: { marginTop: 20 },
-  billHead: { fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.mutedLight },
-  billRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  billLabel: { fontSize: 13, color: colors.bodyMuted },
-  billValue: { fontSize: 13, color: colors.bodyMuted },
-  billLabelBold: { fontSize: 15.5, fontFamily: fonts.bodyExtraBold, color: colors.ink },
-  billValueBold: { fontSize: 15.5, fontFamily: fonts.bodyExtraBold, color: colors.ink },
-  billDivider: { borderTopWidth: 1, borderTopColor: colors.borderAlt, marginTop: 6, paddingTop: 1 },
+  billCard: { marginTop: 20 },
+  cravingPill: { marginTop: 22, minHeight: 52, borderRadius: 99, paddingHorizontal: 18, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
+  cravingText: { fontSize: 15.5, fontFamily: fonts.bodySemiBold, fontStyle: 'italic', color: colors.white, textAlign: 'center' },
   footer: { padding: 14, paddingHorizontal: 18, borderTopWidth: 1, borderTopColor: colors.borderAlt, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  footerTotal: { fontSize: 19, fontFamily: fonts.bodyExtraBold, color: colors.ink },
+  footerTotal: { fontSize: 24, fontFamily: fonts.bodyExtraBold, color: '#2A1650' },
   footerCount: { marginTop: 1, fontSize: 11, color: colors.mutedLight },
-  checkoutBtn: { height: 48, paddingHorizontal: 22, borderRadius: 99, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  checkoutLabel: { fontSize: 14, fontFamily: fonts.bodyBold, color: colors.surfaceCream },
+  checkoutBtn: { height: 54, paddingHorizontal: 30, borderRadius: 99, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  checkoutLabel: { fontSize: 16.5, fontFamily: fonts.bodyBold, color: colors.white },
+  wasPrice: { textDecorationLine: 'line-through' },
   checkoutBtnDisabled: { height: 48, paddingHorizontal: 22, borderRadius: 99, backgroundColor: colors.greyChipBg, alignItems: 'center', justifyContent: 'center' },
   checkoutLabelDisabled: { fontSize: 14, fontFamily: fonts.bodyBold, color: colors.mutedLight },
 });
